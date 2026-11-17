@@ -12,11 +12,9 @@
  *   keys, knobs, LEDs   fm1_in.notes / buttons, fm1_input_edges, fm1_enc_take, fm1_led_key (bsp/boards/fm1/fm1_input.h)
  *   screen              240 x 240, lcd_fill, draw_text_box with FONT_S (16 px) / FONT_L (32 px) (gfx.c)
  *   settings            one 4 KiB flash sector with a CRC (settings_load / settings_save)
- *   unique ID           the flash part's factory ID (platform_uid), for the WiFi address
- *   random              the chip's random number register and the timer (platform_random), for the WiFi page
  *   crash screen        the fault's registers (and the app's note), then a reboot
  *
- * The app (dinghy.c) includes this file first and supplies:
+ * The app (doomed.c) includes this file first and supplies:
  *   static void app_audio(int32_t *out, uint32_t n)   audio ISR: n stereo frames, L R L R, Q15 (+-32767), out is zero
  *   static void app_main(void)                        never returns; calls platform_poll() often (every few ms)
  *   static void app_usb_cmd(const uint8_t *d, uint32_t n)   main loop: a SysEx frame in the updater's framing that is
@@ -45,7 +43,6 @@ enum { ENC_SELECT = 0, ENC_ALGORITHM = 1, ENC_KNOB1 = 2, ENC_KNOB2 = 3, ENC_KNOB
 #include "fm1_audio.h"
 #include "fm1_adc.h"
 #include "bootguard.h"
-#include "fm1_rand.h"
 
 #ifndef APP_NAME
 #define APP_NAME "DINGHY"
@@ -78,10 +75,10 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
 
 /* ---- flash: read anywhere; erase / program only the update's staging area and the settings sector */
 #define SETTINGS_AT 0x000FC000u                 /* one 4 KiB sector of Felucca's globals area */
-/* OPLBOX: the song slots, 9 x 32 KiB at 0x98000 (Felucca-family data area, below the OTA staging) */
+/* the project slots, 9 x 32 KiB at 0x98000 (Felucca-family data area, below the OTA staging): where OPLBOX
+ * keeps its song slots, unchanged */
 #define FL_RANGE_OK(off, n) (FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || FL_IN(off, n, SETTINGS_AT, SETTINGS_AT + 0x1000u) || \
                              FL_IN(off, n, 0x98000u, 0xE0000u))
-#define FL_UID                                  /* the part's unique ID: the WiFi page's address (platform_uid) */
 #include "fm1_flash.h"
 #include "flash_id.h"                           /* FL_JEDEC_OK: both flash parts FM-1s carry */
 static uint8_t flash_ok;
@@ -148,7 +145,7 @@ static void ota_commit(const uint8_t *parm)
 
 /* ---- settings: [magic][length][crc32] then the bytes; settings_save erases the sector (~50 ms with
  * the interrupts off: the sound drops out), so save when nothing plays, not on every knob step */
-#define SETTINGS_MAGIC 0x59474E44u              /* "DNGY" */
+#define SETTINGS_MAGIC 0x44454D44u              /* "DMED": a sector OPLBOX or Dinghy wrote ("DNGY") does not load */
 static uint32_t crc32(const uint8_t *p, uint32_t n)
 {
     uint32_t c = 0xFFFFFFFFu, k;
@@ -159,21 +156,6 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
     }
     return ~c;
 }
-/* the flash part's factory unique ID, 16 bytes: 0, or -1 without a working flash */
-static int platform_uid(uint8_t *dst)
-{
-    uint32_t f;
-    int rc;
-    if (!flash_ok) return -1;
-    f = irq_save();
-    rc = FL_FAR(fl_uid_ram)(dst);
-    irq_restore(f);
-    return rc ? -1 : 0;
-}
-
-/* the chip's random number register (hal/fm1_rand.h) mixed with the timer: for the WiFi page's SNonces */
-static uint32_t platform_random(void) { return fm1_rand32() ^ fm1_ticks() * 2654435761u; }
-
 static int settings_load(void *p, uint32_t n)   /* 0: loaded; else p is untouched */
 {
     static uint8_t buf[256];
@@ -317,17 +299,6 @@ static void platform_poll(void)
         k10 = (uint32_t)(knob_avg / 16);
         master_q12 = (int32_t)((k10 * k10) >> 8);
     }
-}
-
-/* ---- the supply rails at M-VAVE's levels, for loads the boot loader's levels do not carry (fm1_sys.h: under the WiFi
- * radio's load some units read the flash and SRAM wrong): VDC14 7 (1.60 V), SYSVDD 15 (1.38 V), then the 1.3 V supply
- * on its DC-DC and the WiFi 1.2 V regulator on automatic (fm1_power_stock). Up only, a step per 100 us; the P33 keeps
- * them until power-off. Main loop only, about 4 ms. */
-static void platform_supply_full(void)
-{
-    fm1_vdc14_raise(7);
-    fm1_sysvdd_raise(15);
-    (void)fm1_power_stock();
 }
 
 /* ---- the crash screen: 240 x 240, FONT_S (8 x 16 px), one line of up to 28 characters every 20 px */

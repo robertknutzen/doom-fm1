@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* A fake FM-1 on a computer: the app (firmware/src/dinghy.c) runs unchanged on it. platform.c includes
+/* A fake FM-1 on a computer: the app (firmware/src/doomed.c) runs unchanged on it. platform.c includes
  * this file instead of the hardware when DINGHY_HOST is set. A script presses keys over time; out come
  * the screen (PPM, at the times SHOT asks) and the sound (WAV, as the FM-1 sends it over USB).
  *
  *   mkdir -p build/host
- *   cc -O2 -Wall -DDINGHY_HOST -Ifirmware/src -Ifirmware/gen -o build/host/dinghy firmware/src/dinghy.c
- *   build/host/dinghy build/host/dinghy        (-> build/host/dinghy.wav, build/host/dinghy-<ms>.ppm)
- *   build/host/dinghy OUT script.txt [FPS]    (your own script; with FPS: OUT-NNNNN.ppm, a frame every 1/FPS s:
+ *   tests/run_host.sh                         (builds build/host/doomed and runs the checks)
+ *   build/host/doomed build/host/doomed       (-> build/host/doomed.wav, build/host/doomed-<ms>.ppm)
+ *   build/host/doomed OUT script.txt [FPS]    (your own script; with FPS: OUT-NNNNN.ppm, a frame every 1/FPS s:
  *                                             a film of your firmware, e.g. ffmpeg -r 30 -i OUT-%05d.ppm ...)
  *
  * Change SCRIPT below to try your own app. */
@@ -32,7 +32,7 @@ static uint32_t fm1_input_note_edges(void) { return 0; }   /* (the script sets f
 static int32_t host_enc[7];
 static int32_t fm1_enc_take(uint32_t e) { int32_t v = e < 7u ? host_enc[e] : 0; if (e < 7u) host_enc[e] = 0; return v; }
 static void fm1_led_key(uint32_t id, int on) { (void)id; (void)on; }
-/* fm1_adc.h stand-in: a battery at two bars of three (the thresholds are in oplbox.c, BATT_LEVEL) */
+/* fm1_adc.h stand-in: a battery at two bars of three (the thresholds are in doomed.c, BATT_LEVEL) */
 #ifndef HOST_BATT
 #define HOST_BATT 575
 #endif
@@ -83,16 +83,6 @@ static int settings_save(const void *p, uint32_t n)
     return 0;
 }
 
-/* platform.c platform_random: a fixed sequence here, so a run's frames are the same every time */
-static uint32_t platform_random(void) { static uint32_t x = 0x0B1B0Cu; x = x * 1664525u + 1013904223u; return x; }
-
-/* the flash part's unique ID (platform.c platform_uid): a made-up one, the same every run */
-static int platform_uid(uint8_t *dst)
-{
-    for (uint32_t i = 0; i < 16u; i++) dst[i] = (uint8_t)(0xA0u + i);
-    return 0;
-}
-
 static uint8_t mq[64][3];
 static uint32_t mq_w, mq_r;
 static int midi_get(uint8_t *st, uint8_t *d1, uint8_t *d2)
@@ -133,7 +123,7 @@ static const host_ev_t SCRIPT0[] = {
 static const host_ev_t *script = SCRIPT0;
 static uint32_t host_saved, host_failed;
 static uint32_t script_n = sizeof SCRIPT0 / sizeof SCRIPT0[0], end_ms = 6500, frame_fps;
-static const uint32_t SHOT[] = {3000, 9000, 12500};
+static const uint32_t SHOT[] = {3000, 6000};
 
 static void read_script(const char *path)
 {
@@ -171,7 +161,7 @@ static void read_script(const char *path)
     script_n = n;
 }
 
-static const char *host_out = "build/host/dinghy";
+static const char *host_out = "build/host/doomed";
 static int16_t *wav;
 static uint32_t wav_n;
 

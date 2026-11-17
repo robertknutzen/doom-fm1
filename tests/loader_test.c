@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments (the fake host, after Felucca tests/ldr_test.c) */
 /* Host test of the update path OPLBOX takes from felucca-bsp (firmware/bsp/chip/ota.c, firmware/bsp/loader/ldr_core.c)
  * against a fake host, with a package made here (no SDK, no device build):
- *  - the handshake answers OPLBOX's identity, and "FM-1_000" in the USB rescue (OTA_IDENTITY, as platform.c sets it);
+ *  - the handshake answers DOOMed's identity, and "FM-1_000" in the USB rescue (OTA_IDENTITY, as platform.c sets it);
  *  - ota_service() returns the length of a frame that is not a handshake (for OPLBOX's own commands) and 0 for none;
  *  - the update loader installs the app area and clears the update records, and leaves the song slots
  *    (0x98000..0xE0000) and the settings sector (0xFC000) alone even where their bytes look like an update record
@@ -14,14 +14,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define FELUCCA_ID "FM-1_960"
+#define FELUCCA_ID "FM-1_950"
 #define FELUCCA_OTA_DRYRUN 0
 static uint8_t recovery_active;
 #define OTA_IDENTITY (recovery_active ? "FM-1_000" : FELUCCA_ID)   /* platform.c */
 
 #define PKG_FL 0x400u                               /* flash.bin's offset in the package */
 #define APP_HI 0x93000u                             /* flash.bin's size: the FM-1's app area end */
-#define SLOT_LO 0x98000u                            /* OPLBOX's 9 song slots (oplbox.c SLOT_BASE) */
+#define SLOT_LO 0x98000u                            /* the 9 project slots (doomed.c SLOT_BASE; OPLBOX's song slots) */
 #define SLOT_HI 0xE0000u
 #define SETTINGS_AT 0xFC000u                        /* platform.c */
 
@@ -189,8 +189,8 @@ int main(void)
         uint32_t d;
         host_send(HS, sizeof HS);
         d = ota_service();
-        bad += check("handshake answers OPLBOX's identity FM-1_960", d == 7u && id_replies == 1u &&
-                     !strcmp((char *)id_seen, "FM-1_960"));
+        bad += check("handshake answers DOOMed's identity FM-1_950", d == 7u && id_replies == 1u &&
+                     !strcmp((char *)id_seen, "FM-1_950"));
         recovery_active = 1;
         host_send(HS, sizeof HS);
         (void)ota_service();
