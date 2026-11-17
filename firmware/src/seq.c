@@ -17,8 +17,9 @@
  * player's finger. The key's release sets the step's gate to how long it was held. */
 #include "seq.h"
 
-static const uint8_t SEQ_DEFAULT_PROG[SEQ_TRACKS] = { 0, 0, 38, 80, 48 };   /* -, piano, synth bass, square lead, strings */
-static const int8_t SEQ_DEFAULT_OCT[SEQ_TRACKS] = { 0, 0, -1, 0, 0 };
+/* the default patches are E1M1's: distortion guitar, overdriven guitar, picked bass (an octave down); then strings */
+static const uint8_t SEQ_DEFAULT_PROG[SEQ_TRACKS] = { 0, 30, 29, 34, 48 };
+static const int8_t SEQ_DEFAULT_OCT[SEQ_TRACKS] = { 0, 0, 0, -1, 0 };
 
 static uint32_t track_len(const seq_pattern *p, uint32_t t)
 {

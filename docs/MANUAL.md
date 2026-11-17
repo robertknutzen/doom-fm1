@@ -93,7 +93,7 @@ CLEAR, NEW, and SAVE over a used slot) ask `ENV: SURE?` and need a second ENV wi
 | LOAD SLOT | the slot's project replaces the current one |
 | COPY PATTERN TO | the playing pattern onto another |
 | CLEAR TRACK / CLEAR PATTERN | the selected track in this pattern / every track in this pattern |
-| NEW PROJECT | an empty project, 120 BPM, default patches |
+| NEW PROJECT | an empty project, 120 BPM, the default patches: E1M1's (2 Distortion Guitar, 3 Overdriven Guitar, 4 picked Electric Bass an octave down), 5 String Ensemble |
 
 The MIDI, clock, voice and velocity settings, and the slot last saved or loaded, survive power-off. The slot
 is loaded again at power-on.
