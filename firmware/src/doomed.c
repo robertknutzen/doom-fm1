@@ -608,6 +608,8 @@ static uint16_t cell_colour(const seq_pattern *p, uint32_t t, uint32_t i, uint32
     if (seq_step_count(&p->step[t][i])) return prj.mute[t] ? C_MUTE : TRK_COL[t];
     return (i & 3u) ? C_CELL : C_CELL_BEAT;
 }
+/* the EDIT cursor is a white frame with a black line inside it: white is no track's colour, and the black keeps it
+ * apart from a white (playing) step */
 static void cv_frame(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
 {
     cv_rect(x, y, w, 1, c); cv_rect(x, y + h - 1, w, 1, c);
@@ -622,7 +624,7 @@ static void draw_strip(void)                  /* 4 rows of 16 */
         int32_t x = 1 + 15 * (int32_t)(i & 15u), y = 8 * (int32_t)(i >> 4);
         if (i >= len) { cv_rect(x + 5, y + 3, 4, 1, C_CELL); continue; }
         cv_rect(x, y, 14, 7, cell_colour(p, sel, i, pos));
-        if (edit && i == cur) cv_frame(x, y, 14, 7, C_ACC);
+        if (edit && i == cur) { cv_frame(x, y, 14, 7, C_WHITE); cv_frame(x + 1, y + 1, 12, 5, C_BLACK); }
     }
     cv_blit(0, 142);
 }
@@ -644,7 +646,7 @@ static void draw_grid_row(uint32_t t, uint32_t page)
         cv_rect(x, 3, 13, 22, cell_colour(p, t, st, pos));
         n = seq_step_count(&p->step[t][st]);  /* its notes, as marks: a chord shows as more */
         if (n > 1u && st != pos) { uint32_t k; for (k = 0; k < n; k++) cv_rect(x + 2, 21 - 4 * (int32_t)k, 9, 2, C_BLACK); }
-        if (edit && t == sel && st == cur) { cv_frame(x, 3, 13, 22, C_ACC); cv_frame(x + 1, 4, 11, 20, C_ACC); }
+        if (edit && t == sel && st == cur) { cv_frame(x, 3, 13, 22, C_WHITE); cv_frame(x + 1, 4, 11, 20, C_BLACK); }
     }
     cv_blit(0, VIEW_Y + 28u * t);
 }

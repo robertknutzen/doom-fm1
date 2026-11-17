@@ -71,6 +71,9 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
 #define FELUCCA_UAC 1
 #define FELUCCA_UAC_DEEP 1                      /* dbopl2 may take most of a half: keep a half more in the USB audio ring */
 #define FELUCCA_UART 1                          /* MIDI IN on the TRS jack (midi_uart.c) */
+#define FELUCCA_USB_PRODUCT "DOOMed FM-1"        /* the USB name (MIDI port, audio device); "Felucca" without it.
+                                                 * Keep "FM-1" in it: tools/fm1_install.py probes only ports whose
+                                                 * name matches fm-1 / felucca. The update loader stays "Felucca Update" */
 #include "usb.c"
 #if FELUCCA_UART
 #include "midi_uart.c"                          /* Dinghy 0.4's reader, on the bsp's fm1_uart.h and midi_enqueue() */
