@@ -10,6 +10,9 @@ The first version, forked from OPLBOX at cd008e1.
   tests take `GENMIDI=path`, and no bank is in the repository.
 - The voice engine (`oplvoice.c`), after Chocolate Doom's `i_oplmusic.c`. It writes the same registers as Chocolate
   Doom for the same notes; when voices run out it uses its own stealing rule.
+- VOICES in the menu: 9 (an OPL2, the default), 12, 15 or 18 voices; past nine a second OPL2 runs beside the
+  first, its registers at 0x100 like an OPL3's second bank. At nine the registers are still Chocolate Doom's. The
+  menu scrolls; the voice meter and the mixer show a second row / column.
 - Saved projects read back: the slots are read through XIP, which needs the plain (unencrypted) window that
   `fl_plain_window_init` sets up and nothing called. Every slot read as empty after a save.
 - The sequencer: five tracks, 64 steps, eight patterns, nine project slots at OPLBOX's slot addresses.

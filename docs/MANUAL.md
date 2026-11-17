@@ -13,7 +13,8 @@
   out), STEP, the CPU load of the audio interrupt, and the track's length and the swing. In EDIT that last line
   shows the cursor step's gate and velocity instead (amber; `VEL -` for an empty step).
 - **The face** follows the voices in use: bored (none), awake (1-2), grinning (3-5), straining (6-8), screaming
-  (all nine, or a note was just cut to make room). It shows knocked out after an audio overload, and nods on every
+  (all the voices, or a note was just cut to make room). With more than nine voices (VOICES in the menu) the
+  bands are thirds of the count, and the voice meter shows two rows of nine. It shows knocked out after an audio overload, and nods on every
   beat while playing.
 
 ## Buttons and knobs
@@ -25,7 +26,7 @@
 | **REC** | arm recording: while the pattern plays, the keys and incoming MIDI land on the nearest step, held as long as you held them |
 | **EDIT** | step entry on / off |
 | **SEQ** | the grid: all five tracks, 16 steps per page (the page follows the playhead or the cursor) |
-| **FX** | the scope: nine oscilloscopes, one per chip voice, labelled with the track and patch |
+| **FX** | the scope: nine oscilloscopes, one per voice of the first chip, labelled with the track and patch |
 | **GLO** | the menu |
 | **SAVE** | opens the menu at SAVE TO SLOT; press SAVE again to save |
 | **ARP** | mute / unmute the selected track |
@@ -80,7 +81,7 @@ While recording a playing pattern, the keys record rather than enter steps.
 
 ## The menu (GLO)
 
-SELECT picks a line and K1 changes its value. ENV runs the action. Actions that destroy something (LOAD, COPY,
+SELECT picks a line (the menu scrolls) and K1 changes its value. ENV runs the action. Actions that destroy something (LOAD, COPY,
 CLEAR, NEW, and SAVE over a used slot) ask `ENV: SURE?` and need a second ENV within three seconds.
 
 | | |
@@ -88,6 +89,7 @@ CLEAR, NEW, and SAVE over a used slot) ask `ENV: SURE?` and need a second ENV wi
 | MIDI CHANNELS | which four channels play tracks 2-5: 1-4, 5-8, 9-12, 13-16. Channel 10 is always the drums, so the 9-12 block reaches only three tracks |
 | CLOCK | INTERNAL, or EXTERNAL: MIDI clock (USB or TRS) drives the sequencer, MIDI start/continue/stop control it, and PLAY does nothing |
 | 2ND VOICES | ON: double-voice instruments use two voices, as in Doom. OFF: one, so more notes fit |
+| VOICES | 9, 12, 15 or 18. Nine is Doom on an OPL2 (a Sound Blaster); more run a second OPL2, as Doom's OPL3 mode had 18. More voices cost CPU while they sound: watch the CPU figure (keep it under 85 %). Changing it stops the notes that sound; the pattern plays on |
 | KEY VELOCITY | the panel keys' velocity |
 | SAVE TO SLOT | K1 picks the slot (1-9). Saving stops the sequencer and is silent for about half a second |
 | LOAD SLOT | the slot's project replaces the current one |
@@ -95,7 +97,7 @@ CLEAR, NEW, and SAVE over a used slot) ask `ENV: SURE?` and need a second ENV wi
 | CLEAR TRACK / CLEAR PATTERN | the selected track in this pattern / every track in this pattern |
 | NEW PROJECT | an empty project, 120 BPM, the default patches: E1M1's (2 Distortion Guitar, 3 Overdriven Guitar, 4 picked Electric Bass an octave down), 5 String Ensemble |
 
-The MIDI, clock, voice and velocity settings, and the slot last saved or loaded, survive power-off. The slot
+The MIDI, clock, voice, voice count and velocity settings, and the slot last saved or loaded, survive power-off. The slot
 is loaded again at power-on.
 
 ## MIDI

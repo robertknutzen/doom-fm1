@@ -26,7 +26,9 @@
  *     part and never from its own part (a chord does not eat its own notes for their second voices): then it
  *     is left out (DMX never takes a voice for it);
  *   - a pitch bend does not reorder the voices.
- * Free voices are taken longest-free first, as DMX does: a released note rings out as long as possible. */
+ * Free voices are taken longest-free first, as DMX does: a released note rings out as long as possible.
+ *   - more than nine voices (limit): a second OPL2 beside the first, its registers at 0x100 + register, where
+ *     an OPL3 has its second bank (Doom's OPL3 mode had 18 voices too, on one chip). */
 #include "oplvoice.h"
 
 #define FLAG_FIXED 1u
@@ -36,8 +38,8 @@
 enum { I_FLAGS = 0, I_FINE = 2, I_FIXED = 3, I_VOICE = 4, V_MOD = 0, V_FEEDBACK = 6, V_CAR = 7, V_OFFSET = 14, V_LEN = 16,
        O_TREMOLO = 0, O_ATTACK, O_SUSTAIN, O_WAVEFORM, O_SCALE, O_LEVEL };
 
-static const uint8_t OP1[OPLV_VOICES] = { 0x00, 0x01, 0x02, 0x08, 0x09, 0x0a, 0x10, 0x11, 0x12 };   /* modulators */
-static const uint8_t OP2[OPLV_VOICES] = { 0x03, 0x04, 0x05, 0x0b, 0x0c, 0x0d, 0x13, 0x14, 0x15 };   /* carriers */
+static const uint8_t OP1[OPLV_CHIP_VOICES] = { 0x00, 0x01, 0x02, 0x08, 0x09, 0x0a, 0x10, 0x11, 0x12 };   /* modulators */
+static const uint8_t OP2[OPLV_CHIP_VOICES] = { 0x03, 0x04, 0x05, 0x0b, 0x0c, 0x0d, 0x13, 0x14, 0x15 };   /* carriers */
 
 /* F-numbers, 32 steps a semitone: the first 284 entries are the lowest notes, the rest one octave that higher
  * notes loop through with the block number. The last entry is, in the original, a read past the table's end. */
@@ -112,18 +114,28 @@ static const uint8_t volume_mapping_table[128] = {
     120, 121, 121, 122, 122, 123, 123, 123, 124, 124, 125, 125, 126, 126, 127, 127,
 };
 
+/* voice vi's register: its chip's bank (0x100 for the second), the operator or channel offset within it */
+static uint16_t op_reg(uint32_t base, const uint8_t *ops, uint32_t vi)
+{
+    return (uint16_t)((vi / OPLV_CHIP_VOICES) << 8 | (base + ops[vi % OPLV_CHIP_VOICES]));
+}
+static uint16_t ch_reg(uint32_t base, uint32_t vi)
+{
+    return (uint16_t)((vi / OPLV_CHIP_VOICES) << 8 | (base + vi % OPLV_CHIP_VOICES));
+}
+
 static const uint8_t *instr_of(const oplv *o, uint32_t instr) { return o->bank[instr]; }
 static const uint8_t *voice_of(const oplv *o, const oplv_voice *v) { return instr_of(o, v->instr) + I_VOICE + V_LEN * v->second; }
 
-static void load_operator(oplv *o, uint32_t op, const uint8_t *d, int max_level, uint8_t *volume)
+static void load_operator(oplv *o, uint32_t vi, const uint8_t *ops, const uint8_t *d, int max_level, uint8_t *volume)
 {
     uint32_t level = d[O_SCALE] | (max_level ? 0x3fu : d[O_LEVEL]);
     *volume = (uint8_t)level;
-    o->write(o->ctx, (uint16_t)(0x40u + op), (uint8_t)level);
-    o->write(o->ctx, (uint16_t)(0x20u + op), d[O_TREMOLO]);
-    o->write(o->ctx, (uint16_t)(0x60u + op), d[O_ATTACK]);
-    o->write(o->ctx, (uint16_t)(0x80u + op), d[O_SUSTAIN]);
-    o->write(o->ctx, (uint16_t)(0xE0u + op), d[O_WAVEFORM]);
+    o->write(o->ctx, op_reg(0x40u, ops, vi), (uint8_t)level);
+    o->write(o->ctx, op_reg(0x20u, ops, vi), d[O_TREMOLO]);
+    o->write(o->ctx, op_reg(0x60u, ops, vi), d[O_ATTACK]);
+    o->write(o->ctx, op_reg(0x80u, ops, vi), d[O_SUSTAIN]);
+    o->write(o->ctx, op_reg(0xE0u, ops, vi), d[O_WAVEFORM]);
 }
 
 static void set_instrument(oplv *o, uint32_t vi, uint32_t instr, uint32_t second)
@@ -136,9 +148,9 @@ static void set_instrument(oplv *o, uint32_t vi, uint32_t instr, uint32_t second
     v->loaded = (uint16_t)instr; v->loaded_second = (uint8_t)second;
     d = voice_of(o, v);
     /* the carrier first, at its quietest until set_volume; the modulator too when the two are added */
-    load_operator(o, OP2[vi], d + V_CAR, 1, &v->car_vol);
-    load_operator(o, OP1[vi], d + V_MOD, (d[V_FEEDBACK] & 1u) != 0, &v->mod_vol);
-    o->write(o->ctx, (uint16_t)(0xC0u + vi), (uint8_t)(d[V_FEEDBACK] | 0x30u));
+    load_operator(o, vi, OP2, d + V_CAR, 1, &v->car_vol);
+    load_operator(o, vi, OP1, d + V_MOD, (d[V_FEEDBACK] & 1u) != 0, &v->mod_vol);
+    o->write(o->ctx, ch_reg(0xC0u, vi), (uint8_t)(d[V_FEEDBACK] | 0x30u));
 }
 
 static void set_volume(oplv *o, uint32_t vi, uint32_t volume)
@@ -152,7 +164,7 @@ static void set_volume(oplv *o, uint32_t vi, uint32_t volume)
     car_volume = 0x3fu - full_volume;
     if (car_volume != (v->car_vol & 0x3fu)) {
         v->car_vol = (uint8_t)(car_volume | (v->car_vol & 0xc0u));
-        o->write(o->ctx, (uint16_t)(0x40u + OP2[vi]), v->car_vol);
+        o->write(o->ctx, op_reg(0x40u, OP2, vi), v->car_vol);
         if ((d[V_FEEDBACK] & 1u) != 0 && d[V_MOD + O_LEVEL] != 0x3fu) {
             mod_volume = d[V_MOD + O_LEVEL];
             if (mod_volume < car_volume)
@@ -160,7 +172,7 @@ static void set_volume(oplv *o, uint32_t vi, uint32_t volume)
             mod_volume |= v->mod_vol & 0xc0u;
             if (mod_volume != v->mod_vol) {
                 v->mod_vol = (uint8_t)mod_volume;
-                o->write(o->ctx, (uint16_t)(0x40u + OP1[vi]), (uint8_t)(mod_volume | (d[V_MOD + O_SCALE] & 0xc0u)));
+                o->write(o->ctx, op_reg(0x40u, OP1, vi), (uint8_t)(mod_volume | (d[V_MOD + O_SCALE] & 0xc0u)));
             }
         }
     }
@@ -194,8 +206,8 @@ static void update_frequency(oplv *o, uint32_t vi)
     oplv_voice *v = &o->v[vi];
     uint32_t freq = frequency_for(o, v);
     if (v->freq != freq) {
-        o->write(o->ctx, (uint16_t)(0xA0u + vi), (uint8_t)(freq & 0xffu));
-        o->write(o->ctx, (uint16_t)(0xB0u + vi), (uint8_t)((freq >> 8) | 0x20u));
+        o->write(o->ctx, ch_reg(0xA0u, vi), (uint8_t)(freq & 0xffu));
+        o->write(o->ctx, ch_reg(0xB0u, vi), (uint8_t)((freq >> 8) | 0x20u));
         v->freq = (uint16_t)freq;
     }
 }
@@ -204,7 +216,7 @@ static void release_at(oplv *o, uint32_t index)          /* the voice at alloc_l
 {
     uint32_t vi = o->alloc_list[index], i;
     oplv_voice *v = &o->v[vi];
-    o->write(o->ctx, (uint16_t)(0xB0u + vi), (uint8_t)(v->freq >> 8));
+    o->write(o->ctx, ch_reg(0xB0u, vi), (uint8_t)(v->freq >> 8));
     v->part = OPLV_NONE;
     v->note = 0;
     o->alloc_n--;
@@ -340,28 +352,35 @@ void oplv_all_off(oplv *o, uint32_t part)
         }
 }
 
-/* the chip's registers as DMX leaves them (Chocolate Doom's OPL_InitRegisters, no OPL3; the loops reach a few
- * registers that do not exist, as Doom's do), then nine free voices and sixteen parts at program 0, volume 100 */
+/* the chips' registers as DMX leaves them (Chocolate Doom's OPL_InitRegisters, no OPL3; the loops reach a few
+ * registers that do not exist, as Doom's do), the second chip's only when the limit reaches it; then the voices
+ * free and sixteen parts at program 0, volume 100 */
 void oplv_init(oplv *o, const uint8_t (*bank)[OPLV_INSTR_LEN], oplv_write_fn write, void *ctx)
 {
-    uint32_t r, i;
+    uint32_t r, i, c, limit = o->limit;
     uint8_t single = o->single;
+    if (limit < OPLV_CHIP_VOICES) limit = OPLV_CHIP_VOICES;
+    if (limit > OPLV_VOICES) limit = OPLV_VOICES;
     for (i = 0; i < sizeof *o; i++)
         ((uint8_t *)o)[i] = 0;
-    o->bank = bank; o->write = write; o->ctx = ctx; o->single = single;
-    for (r = 0x40u; r <= 0x40u + 21u; r++) write(ctx, (uint16_t)r, 0x3f);
-    for (r = 0x60u; r <= 0xE0u + 21u; r++) write(ctx, (uint16_t)r, 0x00);
-    for (r = 1u; r < 0x40u; r++) write(ctx, (uint16_t)r, 0x00);
-    write(ctx, 0x04, 0x60);                     /* both timers reset */
-    write(ctx, 0x04, 0x80);
-    write(ctx, 0x01, 0x20);                     /* the operators choose their waveforms */
-    write(ctx, 0x08, 0x40);                     /* keyboard split */
+    o->bank = bank; o->write = write; o->ctx = ctx; o->single = single; o->limit = (uint8_t)limit;
+    for (c = 0; c * OPLV_CHIP_VOICES < limit; c++) {
+        uint32_t b = c << 8;
+        for (r = 0x40u; r <= 0x40u + 21u; r++) write(ctx, (uint16_t)(b | r), 0x3f);
+        for (r = 0x60u; r <= 0xE0u + 21u; r++) write(ctx, (uint16_t)(b | r), 0x00);
+        for (r = 1u; r < 0x40u; r++) write(ctx, (uint16_t)(b | r), 0x00);
+        write(ctx, (uint16_t)(b | 0x04u), 0x60);  /* both timers reset */
+        write(ctx, (uint16_t)(b | 0x04u), 0x80);
+        write(ctx, (uint16_t)(b | 0x01u), 0x20);  /* the operators choose their waveforms */
+        write(ctx, (uint16_t)(b | 0x08u), 0x40);  /* keyboard split */
+    }
     for (i = 0; i < OPLV_VOICES; i++) {
         o->v[i].part = OPLV_NONE;
         o->v[i].loaded = 0xFFFFu;
-        o->free_list[i] = (uint8_t)i;
     }
-    o->free_n = OPLV_VOICES;
+    for (i = 0; i < limit; i++)
+        o->free_list[i] = (uint8_t)i;
+    o->free_n = (uint8_t)limit;
     for (i = 0; i < OPLV_PARTS; i++)
         o->part[i].volume = 100;
 }

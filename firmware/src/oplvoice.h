@@ -6,7 +6,9 @@
 #define OPLVOICE_H
 #include <stdint.h>
 
-#define OPLV_VOICES 9u
+#define OPLV_VOICES 18u                     /* at most: two OPL2s, as Doom's OPL3 mode had */
+#define OPLV_CHIP_VOICES 9u                  /* a chip's; voice v is channel v % 9 of chip v / 9, whose registers
+                                              * the write function gets as 0x100 * chip + register */
 #define OPLV_PARTS 16u                       /* parts: MIDI channels to a MIDI player, tracks to DOOMed */
 #define OPLV_NONE 0xFFu
 #define OPLV_INSTR_LEN 36u                   /* a GENMIDI instrument record */
@@ -43,16 +45,17 @@ typedef struct {
     uint8_t free_list[OPLV_VOICES], alloc_list[OPLV_VOICES];   /* free: longest free first; alloc: oldest note first */
     uint8_t free_n, alloc_n;
     uint8_t single;                          /* 1: double-voice instruments play their first voice only */
+    uint8_t limit;                           /* the voices in use, 9..OPLV_VOICES (0: 9); kept across oplv_init */
     oplv_part part[OPLV_PARTS];
     uint32_t stolen, dropped;                /* notes cut for a new one; second voices that found no voice */
 } oplv;
 
-void oplv_init(oplv *o, const uint8_t (*bank)[OPLV_INSTR_LEN], oplv_write_fn write, void *ctx);   /* and the chip's registers */
+void oplv_init(oplv *o, const uint8_t (*bank)[OPLV_INSTR_LEN], oplv_write_fn write, void *ctx);   /* and the chips' registers */
 void oplv_note_on(oplv *o, uint32_t part, uint32_t key, uint32_t vel);   /* vel 0: a note-off */
 void oplv_note_off(oplv *o, uint32_t part, uint32_t key);
 void oplv_program(oplv *o, uint32_t part, uint32_t prog);                /* from the next note on */
 void oplv_volume(oplv *o, uint32_t part, uint32_t vol);                  /* sounding notes follow */
 void oplv_bend(oplv *o, uint32_t part, int32_t bend);                    /* -64..63; sounding notes follow */
 void oplv_all_off(oplv *o, uint32_t part);                               /* every note of the part released */
-static inline uint32_t oplv_used(const oplv *o) { return o->alloc_n; }   /* voices holding a note, 0..9 */
+static inline uint32_t oplv_used(const oplv *o) { return o->alloc_n; }   /* voices holding a note, 0..limit */
 #endif

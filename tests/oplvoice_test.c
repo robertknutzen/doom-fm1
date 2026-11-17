@@ -6,13 +6,14 @@
 #include "../firmware/src/oplvoice.h"
 
 static uint8_t bank[175][36];
-static uint8_t reg[256];
-static uint32_t writes, keyoffs;
+static uint8_t reg[512];                 /* two chips: the second at 0x100 + register */
+static uint32_t writes, keyoffs, top, maxreg_bad;
 static void wr(void *ctx, uint16_t r, uint8_t v)
 {
     (void)ctx;
-    if (r >= 0xB0u && r <= 0xB8u && (reg[r] & 0x20u) && !(v & 0x20u)) keyoffs++;
-    reg[r & 0xFFu] = v; writes++;
+    if ((r & 0xFFu) >= 0xB0u && (r & 0xFFu) <= 0xB8u && (reg[r & 0x1FFu] & 0x20u) && !(v & 0x20u)) keyoffs++;
+    if (r > 0x1FFu) maxreg_bad = 1;
+    reg[r & 0x1FFu] = v; writes++; if (r > top) top = r;
 }
 static int bad, n;
 static void ok(int cond, const char *what) { n++; if (!cond) { bad++; printf("FAIL: oplvoice: %s\n", what); } }
@@ -20,11 +21,12 @@ static oplv o;
 static uint32_t held(uint32_t part, uint32_t key)       /* voices holding that note */
 {
     uint32_t i, k = 0;
-    for (i = 0; i < 9u; i++) if (o.v[i].part == part && o.v[i].key == key) k++;
+    for (i = 0; i < OPLV_VOICES; i++) if (o.v[i].part == part && o.v[i].key == key) k++;
     return k;
 }
-static uint32_t keyed(void) { uint32_t i, k = 0; for (i = 0; i < 9u; i++) k += (reg[0xB0u + i] >> 5) & 1u; return k; }
-static void fresh(void) { memset(reg, 0, sizeof reg); o.single = 0; oplv_init(&o, (const uint8_t (*)[36])bank, wr, 0); o.part[0].drum = 1; }
+static uint32_t keyed(void) { uint32_t i, k = 0; for (i = 0; i < 18u; i++) k += (reg[(i / 9u) << 8 | (0xB0u + i % 9u)] >> 5) & 1u; return k; }
+static void fresh_n(uint32_t lim) { memset(reg, 0, sizeof reg); top = 0; o.single = 0; o.limit = (uint8_t)lim; oplv_init(&o, (const uint8_t (*)[36])bank, wr, 0); o.part[0].drum = 1; }
+static void fresh(void) { fresh_n(9); }
 
 int main(void)
 {
@@ -116,7 +118,28 @@ int main(void)
     writes = 0;
     oplv_note_on(&o, 4, 64, 100);
     ok(i >= 13u && writes <= 3u && o.v[2].key == 64, "a voice that still holds the instrument writes only volume and pitch");
+    /* more voices: a second chip at 0x100 + register, untouched at the default nine */
+    fresh();
+    ok(o.limit == 9u && top < 0x100u, "nine voices: the second chip is never written");
+    fresh_n(0);
+    ok(o.limit == 9u, "limit 0 means nine");
+    fresh_n(99);
+    ok(o.limit == 18u, "a limit past eighteen is eighteen");
+    fresh_n(18);
+    ok(reg[0x108] == 0x40u && reg[0x101] == 0x20u, "eighteen voices: the second chip set up as the first");
+    for (i = 0; i < 18u; i++) oplv_note_on(&o, 1, 40 + i, 100);
+    ok(oplv_used(&o) == 18u && o.stolen == 0 && keyed() == 18u, "eighteen notes held, none cut");
+    ok(o.v[9].key == 49u && (reg[0x1B0] & 0x20u) && o.v[17].key == 57u && (reg[0x1B8] & 0x20u),
+       "voices 9..17 key on the second chip's channels 0..8");
+    oplv_note_on(&o, 1, 70, 100);
+    ok(o.stolen == 1u && !held(1, 40) && oplv_used(&o) == 18u, "the nineteenth cuts the oldest");
+    oplv_note_off(&o, 1, 57);
+    ok(!(reg[0x1B8] & 0x20u), "a note-off keys off on the second chip");
+    fresh_n(12);
+    for (i = 0; i < 13u; i++) oplv_note_on(&o, 1, 40 + i, 100);
+    ok(oplv_used(&o) == 12u && o.stolen == 1u && reg[0x1B3] == 0u, "twelve voices: voice 12 (chip 2, channel 3) never used");
+    ok(!maxreg_bad, "no register past the second chip");
     if (bad) return 1;
-    printf("oplvoice: %d checks passed (voice order, cutting the oldest note, second voices and the drums, retrigger)\n", n);
+    printf("oplvoice: %d checks passed (voice order, cutting the oldest note, second voices and the drums, retrigger, 18 voices)\n", n);
     return 0;
 }
