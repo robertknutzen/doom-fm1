@@ -459,6 +459,10 @@ build/host/ble_radio
 # firmware's own frames, an install that keeps the song slots and the settings, refusals before any erase
 cc -O2 -Wall -Wno-unused-function -o build/host/loader_test tests/loader_test.c
 build/host/loader_test
+# the flash parts accepted (flash_id.h), and no bare ID comparison left in the platform or the rescue
+cc -O2 -Wall -Ifirmware/src -o build/host/flash_id_test tests/flash_id_test.c
+build/host/flash_id_test
+if grep -n '== 0x856014' firmware/src/platform.c firmware/src/recovery.c; then echo "bare flash ID comparison"; exit 1; fi
 python3 - <<'PY'
 import array, sys, wave
 from pathlib import Path

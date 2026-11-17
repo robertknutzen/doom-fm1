@@ -83,6 +83,7 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
                              FL_IN(off, n, 0x98000u, 0xE0000u))
 #define FL_UID                                  /* the part's unique ID: the WiFi page's address (platform_uid) */
 #include "fm1_flash.h"
+#include "flash_id.h"                           /* FL_JEDEC_OK: both flash parts FM-1s carry */
 static uint8_t flash_ok;
 static int st_read(uint32_t off, void *dst, uint32_t n)
 {
@@ -410,7 +411,7 @@ void fm1_cstart(void)
                                                  * sgarrettnelson. Idempotent; lcd_init() does it again later. */
     if (boot_mode == BOOT_RECOVERY || recovery_key())
         recovery_main();                        /* OCT- at power-on: the USB rescue */
-    flash_ok = FL_FAR(fl_jedec_ram)() == 0x856014u;
+    flash_ok = FL_JEDEC_OK(FL_FAR(fl_jedec_ram)());
     ota_boot_cleanup();
     lcd_init();
     lcd_fill(0, 0, 240, 240, C_BLACK);
