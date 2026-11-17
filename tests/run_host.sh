@@ -73,6 +73,12 @@ echo "script_seq: $(grep -c ': ok$' build/host/seq.txt) checks passed (step entr
 HOST_SHOTS=1450 build/host/doomed build/host/mix tests/script_mixer.txt > build/host/mix.txt || {
   grep FAIL build/host/mix.txt >&2; echo "FAIL: tests/script_mixer.txt" >&2; exit 1; }
 echo "script_mixer: $(grep -c ': ok$' build/host/mix.txt) checks passed (levels, mutes, solos)"
+# the manual's Getting started (tests/script_start.txt): a beat and a riff entered, played, saved and loaded back.
+# tools/manual_shots.sh takes its screenshots from the same script
+rm -rf build/host/start && mkdir -p build/host/start
+HOST_SLOTS=build/host/start/slot build/host/doomed build/host/start/s tests/script_start.txt > build/host/start.txt || {
+  grep FAIL build/host/start.txt >&2; echo "FAIL: tests/script_start.txt" >&2; exit 1; }
+echo "script_start: $(grep -c ': ok$' build/host/start.txt) checks passed (the manual's walkthrough)"
 # the update path from felucca-bsp (ota.c, the update loader) with a package made in the test: the identity, the
 # firmware's own frames, an install that keeps the project slots and the settings, refusals before any erase
 cc -O2 -Wall -Wno-unused-function -o build/host/loader_test tests/loader_test.c

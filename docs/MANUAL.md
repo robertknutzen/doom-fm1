@@ -1,4 +1,83 @@
-# DOOMed controls
+# DOOMed manual
+
+## Getting started
+
+A first pattern from an empty project: a drum beat, a guitar riff, then play, save and load. The pictures come from
+the simulator (`tools/manual_shots.sh`), which shows the CPU load as 0 %; on the FM-1 it shows the real figure.
+
+### 1. Switch on
+
+<img src="img/start-01-start.png" width="240" alt="The main view of a new project">
+
+The main view: one row per track, **D** (the drums) and **2**–**5**, each with its patch, level and octave. The
+selected track is highlighted. Below the rows are its steps, 16 per row. `S-` at the top means the project hasn't
+been saved yet. A new project has 16-step patterns at 120 BPM. SELECT picks the track.
+
+### 2. Enter a drum beat
+
+<img src="img/start-02-edit-drums.png" width="240" alt="EDIT on the drum track, five steps entered, the cursor on step 9">
+
+With **D** selected, press **EDIT**. `EDIT` appears at the top, and a white frame marks the cursor's step.
+
+- **Put a note on the step:** press a key. The cursor moves to the next step when you let go. At window `W1` the
+  drum keys run up from F3 = 35 Acoustic Bass Drum, one General MIDI drum per key: **F♯3** is 36 Bass Drum,
+  **G♯3** 38 Snare, **C4** 42 Closed Hi-Hat. The drum row names the last drum key you played.
+- **Several drums on one step:** press the keys together (up to four).
+- **Leave a step empty:** press **ENV**.
+- **Take a note off again:** press its key on that step.
+
+The picture shows kick and hat on step 1, hat on 3, snare and hat on 5, hat on 7, kick on 8, with the cursor on
+step 9. Carry on to step 16. The cursor then wraps back to step 1.
+
+### 3. A riff on track 2, with a longer gate
+
+<img src="img/start-03-gate.png" width="240" alt="Track 2 selected in EDIT, GATE 4 in the status bar">
+
+1. Turn **SELECT** to track **2** (still in EDIT).
+2. Press **OCT−** once, so the keys start at F2.
+3. Turn **K2** to set the gate: how long each note holds, in quarter-steps (2 = half a step, 4 = a full step).
+   The status bar shows `GATE 4`.
+4. Enter the riff as you entered the drums. The picture's riff is A2 A2 A3 – A2 A2 G3 – A2 A2 F3 – A2 A2 E3 F3, where
+   – is an ENV rest. Every note you enter on an empty step gets the gate you set last, so set it once and play.
+
+### 4. Play it
+
+<img src="img/start-04-play.png" width="240" alt="The pattern playing, the playhead on track 2's strip">
+
+Press **EDIT** to leave step entry, then **PLAY**. The white step is the playhead, and each track's lamp flashes on
+its notes. **K1** sets the tempo, **K4** the swing, and **HOME** goes back to step 1. Press **PLAY** again to stop.
+
+### 5. See everything, and mix
+
+<img src="img/start-05-grid.png" width="240" alt="The grid: all five tracks, 16 steps"> <img src="img/start-06-mixer.png" width="240" alt="The mixer: five faders">
+
+- **The grid:** press **SEQ** for all five tracks at once, 16 steps per page. Press **SEQ** again to go back.
+- **The mixer:** tap **LFO**. **K1**–**K4** set the levels of tracks 2–5 and **ALGO** the selected track's. The
+  first five white keys mute tracks, the next five solo them. Tap **LFO** again to close it.
+
+### 6. Save
+
+<img src="img/start-07-save-menu.png" width="240" alt="SAVE TO SLOT 1 EMPTY"> <img src="img/start-08-saved.png" width="240" alt="PROJECT SAVED, slot 1 USED">
+
+1. Press **SAVE**. This only opens the menu at `SAVE TO SLOT`.
+2. Turn **K1** to pick a slot, 1–9.
+3. Press **SAVE** again to save. The sound stops for about half a second, and the top line reads `PROJECT SAVED`.
+   SAVE overwrites a slot that's `USED` without asking. **ENV** saves too, but over a used slot it asks
+   `ENV: SURE?` first and needs a second ENV within three seconds.
+
+Changes you make after saving are lost at power-off, so save before switching off. At power-on, the slot you
+saved or loaded last is loaded again.
+
+### 7. Load
+
+<img src="img/start-09-load-sure.png" width="240" alt="LOAD SLOT, ENV: SURE?"> <img src="img/start-10-loaded.png" width="240" alt="PROJECT LOADED">
+
+1. Press **GLO** for the menu.
+2. Turn **SELECT** to `LOAD SLOT`, and **K1** to the slot.
+3. Press **ENV**. The line asks `ENV: SURE?`, because loading replaces what you have.
+4. Press **ENV** again within three seconds. The top line reads `PROJECT LOADED`.
+
+The rest of this manual goes through each part in detail.
 
 ## The screen
 

@@ -30,7 +30,7 @@ with saving and loading, the voice count and the mixer in use. The host simulato
   pattern, a nine-segment voice meter, the step, and a helmeted face that nods on the beat and gets more alarmed
   as the voices fill up.
 
-The controls are in [docs/MANUAL.md](docs/MANUAL.md).
+The manual, starting with a step-by-step walkthrough, is [docs/MANUAL.md](docs/MANUAL.md).
 
 ## The instrument bank
 

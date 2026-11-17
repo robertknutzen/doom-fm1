@@ -1,0 +1,91 @@
+# tests/run_host.sh and tools/manual_shots.sh: the manual's Getting started, step by step. Buttons: 0 OCT- 4 ENV
+# 5 LFO 6 EDIT 7 GLO 9 SAVE 11 SEQ 12 PLAY; encoders: 0 SELECT 2 K1 3 K2. The comments name the screenshots
+# (docs/img/start-*.png) that tools/manual_shots.sh takes at those times.
+400 is 2 0 14 0
+# shot 01-start at 440
+500 btn 6
+560 keys 0x82
+590 keys 0
+650 btn 4
+710 keys 0x80
+740 keys 0
+800 btn 4
+860 keys 0x88
+890 keys 0
+950 btn 4
+1010 keys 0x80
+1040 keys 0
+1100 keys 0x2
+1130 keys 0
+# shot 02-edit-drums at 1170
+1190 keys 0x82
+1220 keys 0
+1280 btn 4
+1340 keys 0x80
+1370 keys 0
+1430 btn 4
+1490 keys 0x88
+1520 keys 0
+1580 btn 4
+1640 keys 0x80
+1670 keys 0
+1730 btn 4
+1790 is 0 0 0 131620
+1890 enc 0 1
+1950 btn 0
+2010 enc 3 2
+# shot 03-gate at 2050
+2070 keys 0x10
+2100 keys 0
+2160 keys 0x10
+2190 keys 0
+2250 keys 0x10000
+2280 keys 0
+2340 btn 4
+2400 keys 0x10
+2430 keys 0
+2490 keys 0x10
+2520 keys 0
+2580 keys 0x4000
+2610 keys 0
+2670 btn 4
+2730 keys 0x10
+2760 keys 0
+2820 keys 0x10
+2850 keys 0
+2910 keys 0x1000
+2940 keys 0
+3000 btn 4
+3060 keys 0x10
+3090 keys 0
+3150 keys 0x10
+3180 keys 0
+3240 keys 0x800
+3270 keys 0
+3330 keys 0x1000
+3360 keys 0
+3420 is 0 1 0 262445
+3520 btn 6
+3620 btn 12
+4820 is 2 0 0 1
+# shot 04-play at 4860
+5120 btn 11
+# shot 05-grid at 5860
+6120 btn 11
+6320 btn 5
+# shot 06-mixer at 6960
+7220 btn 5
+7420 btn 12
+7620 is 2 0 0 0
+7820 btn 9
+# shot 07-save-menu at 7860
+8220 btn 9
+8420 is 3 0 0 1
+# shot 08-saved at 8460
+9020 enc 0 1
+9120 btn 4
+# shot 09-load-sure at 9160
+9520 btn 4
+9670 is 2 0 11 1
+# shot 10-loaded at 9710
+10470 end
