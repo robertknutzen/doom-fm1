@@ -15,6 +15,8 @@
  *   GLO            the menu: MIDI channels, clock, second voices, key velocity, save, load, copy, clear
  *   SAVE           the menu's SAVE line; SAVE again writes the project to the slot shown
  *   ARP            mute / unmute the selected track; LFO held: the keys F3 G3 A3 B3 C4 mute tracks D 2 3 4 5
+ *   LFO tapped     the mixer: a fader a track; K1..K4 the levels of tracks 2..5, ALGO the selected one's; the keys
+ *                  F3 G3 A3 B3 C4 mute D 2 3 4 5, D4 E4 F4 G4 A4 solo them (the key LEDs show which)
  *   OCT- OCT+      the keys' octave on the selected track (the drums: which 27 of the 47 keys)
  *   SELECT         the track                      PRESETS  its patch            ALGO   its level
  *   K1             tempo 30..300                  K2       pattern 1..8 (from the next bar while playing)
@@ -509,7 +511,7 @@ static void batt_poll(void)                   /* one reading; the icon again whe
 }
 
 /* ---- what the main loop keeps */
-enum { V_MAIN, V_GRID, V_SCOPE, V_MENU };
+enum { V_MAIN, V_GRID, V_SCOPE, V_MENU, V_MIXER };
 static uint32_t view, sel, cur, edit;         /* the screen; the selected track; EDIT's cursor step; EDIT on */
 static uint32_t last_drum = 36;               /* the drum key played last: the drum row names it */
 static const char *msg;                       /* a message in the top line, until msg_until */
@@ -785,7 +787,44 @@ static void draw_bar_info(uint32_t cpu, uint32_t len, uint32_t swing, uint32_t e
     cv_blit(147, BAR_Y + 49u);
 }
 
-/* ---- the LEDs: the buttons say what is on, the keys show the cursor step's notes in EDIT and the mutes under LFO */
+/* ---- the mixer (LFO tapped): a fader a track (x 48 t .. 48 t + 47, y 20..173): the track, its patch, its level as
+ * a bar and a number, the voices it holds (a column of nine), M and S. The selected one stands out. */
+static const uint8_t WHITE10[10] = { 0, 2, 4, 6, 7, 9, 11, 12, 14, 16 };   /* F3 G3 A3 B3 C4: mutes; D4 E4 F4 G4 A4: solos */
+static uint32_t track_voices(uint32_t t)      /* voices holding a note of track t (the ISR's, read for the screen) */
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < OPLV_VOICES; i++) n += eng.v[i].part == t;
+    return n;
+}
+static void draw_mixer_strip(uint32_t t, uint32_t voices, uint32_t lamp)
+{
+    char s[12];
+    int32_t h = (int32_t)(prj.level[t] * 86u / 127u), x;
+    uint32_t i, muted = prj.mute[t], soloed = (sq.solo >> t) & 1u, silent = muted || (sq.solo && !soloed);
+    uint16_t col = silent ? C_MUTE : TRK_COL[t];
+    cv_begin(48, 154, t == sel ? C_SELBG : C_BLACK);
+    s[0] = t ? (char)('1' + t) : 'D'; s[1] = 0;
+    cv_text(20, 1, &FONT_S, s, col);
+    {   char *e = t ? catmax(s, GENMIDI_NAME[prj.prog[t]], 7) : cat(s, "DRUMS");   /* centred: 6 px a character */
+        cv_tiny(24 - 3 * (int32_t)(e - s), 20, s, t == sel ? C_TXT : C_MUTE);
+    }
+    cv_rect(13, 32, 18, 90, C_BAR_DK);                         /* the fader's slot */
+    cv_rect(14, 33 + 86 - h, 16, h, col);
+    cv_rect(11, 32 + 86 - h, 22, 3, t == sel ? C_WHITE : C_LABEL);   /* its cap */
+    for (i = 0; i < OPLV_VOICES; i++)                          /* the voices it holds, from the bottom */
+        cv_rect(37, 113 - 9 * (int32_t)i, 5, 7, i < voices ? C_RED : C_SEG_OFF);
+    cv_rect(34, 6, 6, 6, lamp ? col : C_CELL);                 /* a note just started */
+    u2s(s, prj.level[t], 3);
+    cv_tiny(15, 127, s, C_LABEL);
+    x = 8;
+    cv_rect(x, 139, 14, 11, muted ? C_RED : C_CELL);    cv_tiny(x + 4, 141, "M", muted ? C_BLACK : C_MUTE);
+    x = 26;
+    cv_rect(x, 139, 14, 11, soloed ? C_ACC : C_CELL);   cv_tiny(x + 4, 141, "S", soloed ? C_BLACK : C_MUTE);
+    cv_blit(48u * t, VIEW_Y);
+}
+
+/* ---- the LEDs: the buttons say what is on, the keys show the cursor step's notes in EDIT, the mutes under LFO,
+ * and in the mixer the mutes and solos */
 static void leds(uint32_t lfo)
 {
     static const uint8_t WHITE5[N_TRACKS] = { 0, 2, 4, 6, 7 };   /* F3 G3 A3 B3 C4 */
@@ -795,8 +834,10 @@ static void leds(uint32_t lfo)
     for (i = 0; i < sizeof want; i++) want[i] = 0;
     want[BTN_PLAY] = sq.playing; want[BTN_REC] = (uint8_t)rec_arm; want[BTN_EDIT] = (uint8_t)edit;
     want[BTN_SEQ] = view == V_GRID; want[BTN_FX] = view == V_SCOPE; want[BTN_GLO] = view == V_MENU;
+    want[BTN_LFO] = view == V_MIXER;
     want[BTN_ARP] = prj.mute[sel];
-    if (lfo) { for (i = 0; i < N_TRACKS; i++) want[14u + WHITE5[i]] = prj.mute[i]; }
+    if (view == V_MIXER) { for (i = 0; i < N_TRACKS; i++) { want[14u + WHITE10[i]] = prj.mute[i]; want[14u + WHITE10[5u + i]] = (sq.solo >> i) & 1u; } }
+    else if (lfo) { for (i = 0; i < N_TRACKS; i++) want[14u + WHITE5[i]] = prj.mute[i]; }
     else if (edit) {
         const seq_step *st = &pat_now()->step[sel][cur];
         for (i = 0; i < 27u; i++) want[14u + i] = (uint8_t)seq_step_has(st, key_note(sel, i));
@@ -810,7 +851,7 @@ static void leds(uint32_t lfo)
  * its first note. A 1: track B's C: 0 patch, 1 level, 2 mute, 3 octave + 8, 4 length, 5 position, 6 notes started.
  * A 2: C: 0 playing, 1 pattern, 2 tempo, 3 swing, 4 voices held, 5 REC, 6 view, 7 EDIT, 8 cursor, 9 MIDI block,
  * 10 external clock, 11 the slot, 12 the pattern queued (255 none), 13 notes cut, 14 selected track, 15 second
- * voices off, 16 key velocity. A 3: slot B holds a project. */
+ * voices off, 16 key velocity, 17 the solo mask. A 3: slot B holds a project. */
 static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
 {
     if (a == 0u && b < N_TRACKS && c < SEQ_STEPS) {
@@ -822,9 +863,9 @@ static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
         return c < 7u ? v[c] : 0u;
     }
     if (a == 2u) {
-        const uint32_t v[17] = { sq.playing, sq.pat, seq_bpm(&prj), prj.swing, oplv_used(&eng), sq.rec, view, edit, cur, set.midi_block,
-                                 set.clock_ext, set.slot, sq.next_pat, eng.stolen, sel, set.single, set.key_vel };
-        return c < 17u ? v[c] : 0u;
+        const uint32_t v[18] = { sq.playing, sq.pat, seq_bpm(&prj), prj.swing, oplv_used(&eng), sq.rec, view, edit, cur, set.midi_block,
+                                 set.clock_ext, set.slot, sq.next_pat, eng.stolen, sel, set.single, set.key_vel, sq.solo };
+        return c < 18u ? v[c] : 0u;
     }
     if (a == 3u && b < N_SLOTS) return (uint32_t)slot_used(b);
     return 0;
@@ -836,9 +877,10 @@ static void app_usb_cmd(const uint8_t *d, uint32_t n) { (void)d; (void)n; }   /*
 static void app_main(void)
 {
     static uint8_t key_on[27], key_trk[27];   /* the note each held key started, and on which track */
-    static uint32_t shown[40];                /* what the screen shows, a number per part of it (see below) */
+    static uint32_t shown[48];                /* what the screen shows, a number per part of it (see below) */
     enum { S_HEAD, S_TRACK, S_LAMP = S_TRACK + N_TRACKS, S_STRIP = S_LAMP + N_TRACKS, S_GRID, S_GINFO = S_GRID + N_TRACKS,
-           S_MENU, S_TEMPO = S_MENU + M_ITEMS, S_PAT, S_FACE, S_VOICES, S_STEP, S_INFO, S_N };
+           S_MENU, S_MIX = S_MENU + M_ITEMS, S_TEMPO = S_MIX + N_TRACKS, S_PAT, S_FACE, S_VOICES, S_STEP, S_INFO, S_N };
+    uint32_t lfo_used = 0, lfo_was = 0;      /* LFO: a key was pressed while it was held (then its release is no tap) */
     uint32_t t_ui = 0, t_batt = 0, t_scope = 0, t_cpu = 0, keys_prev = 0, redraw = 1, t, i, entered = 0;
     uint32_t set_dirty = 0, t_change = 0, cpu = 0, stolen_seen = 0, t_stolen = 0, beat_seen = 0, t_beat = 0, pat_want;
 #ifdef DINGHY_HOST
@@ -875,6 +917,14 @@ static void app_main(void)
         if (b & (1u << BTN_SEQ)) { view = view == V_GRID ? V_MAIN : V_GRID; redraw = 1; }
         if (b & (1u << BTN_FX)) { view = view == V_SCOPE ? V_MAIN : V_SCOPE; redraw = 1; }
         if (b & (1u << BTN_GLO)) { view = view == V_MENU ? V_MAIN : V_MENU; m_armed = 0; redraw = 1; }
+        /* LFO: tapped, the mixer on / off; held while keys are pressed, those keys mute tracks (below). The press
+         * and the release can come in the same pass (the simulator gives both at once) */
+        if (b & (1u << BTN_LFO)) { lfo_used = 0; lfo_was = 1; }
+        if (lfo_was && lfo && down) lfo_used = 1;
+        if ((rel & (1u << BTN_LFO)) && lfo_was) {
+            lfo_was = 0;
+            if (!lfo_used) { view = view == V_MIXER ? V_MAIN : V_MIXER; redraw = 1; }
+        }
         if (b & (1u << BTN_SAVE)) {
             if (view == V_MENU && m_sel == M_SAVE) {
                 if (project_save(m_slot)) say("SAVE FAILED");
@@ -951,8 +1001,13 @@ static void app_main(void)
             if (spin) { sel = (uint32_t)wrap((int32_t)sel + spin, N_TRACKS); if (cur >= len_of(sel)) cur = 0; entered = 0; }
             if (pre && sel) { prj.prog[sel] = (uint8_t)wrap(prj.prog[sel] + pre, 128); ev_post(EV_PROG, sel, prj.prog[sel], 0); }
             if (alg) { prj.level[sel] = (uint8_t)clampi(prj.level[sel] + 4 * alg, 0, 127); ev_post(EV_VOL, sel, prj.level[sel], 0); }
-            if (k3) { pat_now()->len[sel] = (uint8_t)clampi((int32_t)len_of(sel) + k3, 1, SEQ_STEPS); if (cur >= len_of(sel)) cur = len_of(sel) - 1u; }
-            if (edit) {
+            if (view == V_MIXER) {            /* K1..K4: the levels of tracks 2..5 */
+                const int32_t kk[4] = { k1, k2, k3, k4 };
+                for (t = 0; t < 4u; t++)
+                    if (kk[t]) { prj.level[t + 1u] = (uint8_t)clampi(prj.level[t + 1u] + 4 * kk[t], 0, 127); ev_post(EV_VOL, t + 1u, prj.level[t + 1u], 0); }
+            } else if (k3) { pat_now()->len[sel] = (uint8_t)clampi((int32_t)len_of(sel) + k3, 1, SEQ_STEPS); if (cur >= len_of(sel)) cur = len_of(sel) - 1u; }
+            if (view == V_MIXER) { }
+            else if (edit) {
                 seq_step *st = &pat_now()->step[sel][cur];
                 if (k1) { cur = (uint32_t)wrap((int32_t)cur + k1, (int32_t)len_of(sel)); entered = 0; }
                 if (k2) st->gate = (uint8_t)clampi((st->gate ? st->gate : (int32_t)SEQ_GATE_DEFAULT) + k2, 1, 255);
@@ -971,6 +1026,11 @@ static void app_main(void)
         for (k = 0; k < 27u; k++) {
             if ((up >> k) & 1u && key_on[k]) { ev_post(EV_OFF, key_trk[k], key_on[k], 0); key_on[k] = 0; }
             if (!((down >> k) & 1u)) continue;
+            if (view == V_MIXER) {            /* the first five white keys mute, the next five solo */
+                for (t = 0; t < 10u; t++)
+                    if (WHITE10[t] == k) { if (t < N_TRACKS) prj.mute[t] ^= 1u; else sq.solo ^= (uint8_t)(1u << (t - N_TRACKS)); }
+                continue;
+            }
             if (lfo) {
                 static const uint8_t WHITE5[N_TRACKS] = { 0, 2, 4, 6, 7 };
                 for (t = 0; t < N_TRACKS; t++) if (WHITE5[t] == k) prj.mute[t] ^= 1u;
@@ -1029,6 +1089,12 @@ static void app_main(void)
                  draw_grid_info(page));
         } else if (view == V_SCOPE) {
             if (fm1_ms - t_scope >= 66u) { t_scope = fm1_ms; draw_scope(); }
+        } else if (view == V_MIXER) {
+            for (t = 0; t < N_TRACKS; t++) {
+                uint32_t vo = track_voices(t), lamp = trk_hit[t] && fm1_ms - trk_hit[t] < 120u;
+                SHOW(S_MIX + t, (t == sel) | (uint32_t)prj.mute[t] << 1 | ((uint32_t)sq.solo << 2 & 0x7Cu) | (uint32_t)prj.level[t] << 7 |
+                     (uint32_t)prj.prog[t] << 14 | vo << 21 | lamp << 25, draw_mixer_strip(t, vo, lamp));
+            }
         } else {
             for (i = 0; i < M_ITEMS; i++) {
                 char s[24];

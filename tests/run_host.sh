@@ -69,6 +69,10 @@ rm -rf build/host/slots; mkdir -p build/host/slots
 HOST_SLOTS=build/host/slots/slot HOST_SHOTS=1200,3450,4000,8100 build/host/doomed build/host/seq tests/script_seq.txt > build/host/seq.txt || {
   grep FAIL build/host/seq.txt >&2; echo "FAIL: tests/script_seq.txt" >&2; exit 1; }
 echo "script_seq: $(grep -c ': ok$' build/host/seq.txt) checks passed (step entry, play, patterns, MIDI, save / load, MIDI clock)"
+# the mixer (tests/script_mixer.txt): LFO tapped opens it, the knobs set levels, keys mute and solo, a solo silences the rest
+HOST_SHOTS=1450 build/host/doomed build/host/mix tests/script_mixer.txt > build/host/mix.txt || {
+  grep FAIL build/host/mix.txt >&2; echo "FAIL: tests/script_mixer.txt" >&2; exit 1; }
+echo "script_mixer: $(grep -c ': ok$' build/host/mix.txt) checks passed (levels, mutes, solos)"
 # the update path from felucca-bsp (ota.c, the update loader) with a package made in the test: the identity, the
 # firmware's own frames, an install that keeps the project slots and the settings, refusals before any erase
 cc -O2 -Wall -Wno-unused-function -o build/host/loader_test tests/loader_test.c

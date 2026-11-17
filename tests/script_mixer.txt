@@ -1,0 +1,111 @@
+# tests/run_host.sh: the mixer (LFO tapped). Buttons: 5 LFO 6 EDIT 12 PLAY; encoders: 0 SELECT 1 ALGO 2..5 K1..K4.
+# Checks "T is A B C V" read doomed.c's host_cell: A 1 a track's field (1 level, 2 mute, 6 notes started),
+# A 2 the state (0 playing, 6 view, 17 the solo mask).
+# a kick on every step of the drums, a note on every step of track 3
+100  btn 6
+150 keys 2
+160 keys 0
+175 keys 2
+185 keys 0
+200 keys 2
+210 keys 0
+225 keys 2
+235 keys 0
+250 keys 2
+260 keys 0
+275 keys 2
+285 keys 0
+300 keys 2
+310 keys 0
+325 keys 2
+335 keys 0
+350 keys 2
+360 keys 0
+375 keys 2
+385 keys 0
+400 keys 2
+410 keys 0
+425 keys 2
+435 keys 0
+450 keys 2
+460 keys 0
+475 keys 2
+485 keys 0
+500 keys 2
+510 keys 0
+525 keys 2
+535 keys 0
+550 enc 0 2
+560 btn 8
+600 keys 0x80
+610 keys 0
+625 keys 0x80
+635 keys 0
+650 keys 0x80
+660 keys 0
+675 keys 0x80
+685 keys 0
+700 keys 0x80
+710 keys 0
+725 keys 0x80
+735 keys 0
+750 keys 0x80
+760 keys 0
+775 keys 0x80
+785 keys 0
+800 keys 0x80
+810 keys 0
+825 keys 0x80
+835 keys 0
+850 keys 0x80
+860 keys 0
+875 keys 0x80
+885 keys 0
+900 keys 0x80
+910 keys 0
+925 keys 0x80
+935 keys 0
+950 keys 0x80
+960 keys 0
+975 keys 0x80
+985 keys 0
+1000 btn 6
+1050 is 1 0 6 16
+1050 is 1 2 6 16
+# the mixer: open, levels from K1..K4 (tracks 2..5) and ALGO (the selected track, 3)
+1100 btn 5
+1150 is 2 0 6 4
+1200 enc 2 -5
+1200 enc 5 2
+1200 enc 1 -10
+1250 is 1 1 1 80
+1250 is 1 4 1 108
+1250 is 1 2 1 60
+# keys: F3 mutes D, A4 (key 16) solos track 5, F4 (key 12) solos track 3; the keys play nothing here
+1300 keys 1
+1310 keys 0
+1320 keys 0x10000
+1330 keys 0
+1340 keys 0x1000
+1350 keys 0
+1400 is 1 0 2 1
+1400 is 2 0 17 20
+1400 is 1 2 6 16
+# playing: only the soloed tracks; track 5 has no notes, so only track 3 sounds (a bar: 16 notes)
+1500 btn 12
+3480 is 1 2 6 32
+3480 is 1 0 6 16
+# solo off (A4, F4 again), D unmuted: the drums play again
+3500 keys 0x10000
+3510 keys 0
+3520 keys 0x1000
+3530 keys 0
+3540 keys 1
+3550 keys 0
+3560 is 2 0 17 0
+5480 within 1 0 6 31 32
+5500 btn 12
+# LFO tapped again: back to the main view
+5600 btn 5
+5650 is 2 0 6 0
+6000 end

@@ -50,6 +50,7 @@ typedef struct {
     seq_off_fn off;
     void *ctx;
     uint8_t playing, rec;
+    uint8_t solo;                            /* bit t: track t soloed; with any set, only soloed tracks start notes */
     uint8_t pat, next_pat;                   /* the pattern playing; the one queued for the next bar, or SEQ_NO_PATTERN */
     uint32_t tick;                           /* ticks since the pattern started */
     uint32_t gstep;                          /* the step the pattern is on, counted from its start (not wrapped) */

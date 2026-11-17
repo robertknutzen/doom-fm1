@@ -7,7 +7,7 @@
  *
  * Tracks. Each track plays step (the pattern's step count) modulo its own length, so tracks of different lengths
  * drift against each other until the pattern is started again. A muted track starts no notes; the ones it holds end
- * at their gate.
+ * at their gate. With any track soloed, only soloed tracks start notes (a mute still wins).
  *
  * Patterns. seq_queue changes the pattern at the next bar (a multiple of 16 steps), and the new one starts from its
  * first step.
@@ -147,7 +147,7 @@ static void step_begin(seq *s, uint32_t g)
         uint32_t st = g % track_len(p, t);
         const seq_step *sp = &p->step[t][st];
         s->pos[t] = (uint8_t)st;
-        if (s->prj->mute[t]) continue;
+        if (s->prj->mute[t] || (s->solo && !((s->solo >> t) & 1u))) continue;
         for (i = 0; i < SEQ_NOTES; i++) {
             uint32_t note = sp->note[i];
             if (!note || rec_covers(s, t, st, note)) continue;

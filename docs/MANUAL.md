@@ -29,6 +29,7 @@
 | **GLO** | the menu |
 | **SAVE** | opens the menu at SAVE TO SLOT; press SAVE again to save |
 | **ARP** | mute / unmute the selected track |
+| **LFO** (tapped) | the mixer (below) on / off |
 | **LFO** (held) | the first five white keys (F3 G3 A3 B3 C4) mute tracks D 2 3 4 5 |
 | **OCT− / OCT+** | the selected track's octave, −3..+3. On the drums it moves the 27 keys across the 47 drum keys |
 | **SELECT** | the track |
@@ -39,6 +40,22 @@
 | **K3** | the selected track's length, 1-64 steps |
 | **K4** | swing, 50-75 % |
 | **MASTER** | volume |
+
+## The mixer (LFO tapped)
+
+A fader for each track: its patch, its level (bar and number), the voices it holds (the red column), a lamp that
+flashes on each note, and M / S. The selected track is highlighted. A track a solo silences turns grey.
+
+| | |
+| --- | --- |
+| **K1 K2 K3 K4** | the levels of tracks 2 3 4 5 |
+| **ALGO** | the selected track's level (SELECT picks it, so this is how the drums are set) |
+| **F3 G3 A3 B3 C4** | mute D 2 3 4 5 |
+| **D4 E4 F4 G4 A4** | solo D 2 3 4 5: with any track soloed, the sequencer plays only soloed tracks (a mute still wins) |
+
+The key LEDs show the mutes and solos, and the keys play no notes while the mixer is open. Levels and mutes are
+saved with the project. Solos are not, and a project load clears them. Tap LFO again (or press SEQ, FX or GLO) to
+leave.
 
 ## Keys
 

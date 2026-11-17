@@ -125,6 +125,18 @@ int main(void)
     seq_stop(&s);
     ok(balanced(), "mutes leave no note hanging");
 
+    /* solo */
+    fresh();
+    for (i = 0; i < 16u; i++) { seq_step_add(&prj.pat[0].step[0][i], 36, 100); seq_step_add(&prj.pat[0].step[2][i], 48, 100); seq_step_add(&prj.pat[0].step[3][i], 72, 100); }
+    s.solo = 1u << 2;
+    seq_start(&s); run(24 * 4);
+    ok(count(1, 2, 48) == 4 && count(1, 0, 36) == 0 && count(1, 3, 72) == 0, "a soloed track plays alone");
+    s.solo |= 1u << 3; prj.mute[3] = 1; run(24 * 4);
+    ok(count(1, 2, 48) == 8 && count(1, 3, 72) == 0, "two soloed, one of them muted: the mute wins");
+    s.solo = 0; prj.mute[3] = 0; run(24 * 4);
+    ok(count(1, 0, 36) == 4 && count(1, 3, 72) == 4, "no solo: all play again");
+    seq_stop(&s);
+
     /* patterns: queued for the bar; at once while stopped */
     fresh();
     for (i = 0; i < 16u; i++) seq_step_add(&prj.pat[0].step[0][i], 36, 100);
