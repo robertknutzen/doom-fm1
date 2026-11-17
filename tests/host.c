@@ -123,7 +123,7 @@ static const host_ev_t SCRIPT0[] = {
 static const host_ev_t *script = SCRIPT0;
 static uint32_t host_saved, host_failed;
 static uint32_t script_n = sizeof SCRIPT0 / sizeof SCRIPT0[0], end_ms = 6500, frame_fps;
-static const uint32_t SHOT[] = {3000, 6000};
+static uint32_t SHOT[16] = {3000, 6000};       /* HOST_SHOTS="ms,ms,...": these instead */
 
 static void read_script(const char *path)
 {
@@ -255,7 +255,7 @@ static void platform_poll(void)                 /* one call = one millisecond */
             snprintf(name, sizeof name, "%s-%05u.ppm", host_out, frame++);
             write_ppm_as(name);
         }
-    } else if (shot < sizeof SHOT / sizeof SHOT[0] && fm1_ms == SHOT[shot])
+    } else if (shot < sizeof SHOT / sizeof SHOT[0] && SHOT[shot] && fm1_ms == SHOT[shot])
         write_ppm(SHOT[shot++]);
     if (fm1_ms >= end_ms) {
         write_wav();
@@ -268,6 +268,12 @@ int main(int argc, char **argv)
     if (argc > 1) host_out = argv[1];
     if (argc > 2) read_script(argv[2]);
     if (argc > 3) frame_fps = (uint32_t)atoi(argv[3]);
+    if (getenv("HOST_SHOTS")) {
+        const char *p = getenv("HOST_SHOTS");
+        uint32_t i = 0;
+        memset(SHOT, 0, sizeof SHOT);
+        while (*p && i < 16u) { SHOT[i++] = (uint32_t)strtoul(p, (char **)&p, 10); if (*p == ',') p++; else break; }
+    }
     if ((host_store_file = getenv("HOST_SETTINGS"))) {
         FILE *f = fopen(host_store_file, "rb");
         if (f) { if (fread(host_store, 1, sizeof host_store, f) != sizeof host_store) host_store[0] = 0; fclose(f); }

@@ -23,6 +23,10 @@ rm -f build/host/doomed-*.ppm build/host/doomed-*.png build/host/doomed.wav
 python3 tests/genmidi_test.py build/host
 python3 tools/genmidi2c.py "$GENMIDI" -o build/gen/genmidi.h
 python3 tools/genmidi2c.py "$GENMIDI" --lump build/host/genmidi.op2
+python3 tools/gen_art.py -o build/gen/art.h --png build/host/art
+# the sequencer on its own: steps, swing, gates, track lengths, mutes, patterns, live recording
+cc -std=c11 -O2 -Wall -Wextra -Werror -o build/host/seq_test tests/seq_test.c firmware/src/seq.c
+build/host/seq_test
 # the voice engine (firmware/src/oplvoice.c): its own rules on a made-up bank, then phrases through it, the register
 # writes printed (tests/opltrace.c), against Chocolate Doom's i_oplmusic.c on the same phrases (tests/chocolate_ref.c)
 cc -std=c11 -O2 -Wall -Wextra -Werror -c -o build/host/oplvoice.o firmware/src/oplvoice.c
@@ -58,6 +62,13 @@ fi
 HOST_CC="cc -O2 -Wall -Wno-unused-function -DDINGHY_HOST -DAPP_VER=\"${APP_VER:-dev}\" -DDBOPL2_SCOPE_N=512 -Ifirmware/src -Ifirmware/gen -Ibuild/gen"
 $HOST_CC -o build/host/doomed firmware/src/doomed.c firmware/src/dbopl2.c
 build/host/doomed build/host/doomed
+# the groovebox through the panel and MIDI in (tests/script_seq.txt): step entry, playing, a pattern change at the bar,
+# MIDI channels and the block setting, program change and volume, save / new / load, the MIDI clock; screens of the
+# grid, the scope and the menu on the way. The run exits 1 when a check fails
+rm -rf build/host/slots; mkdir -p build/host/slots
+HOST_SLOTS=build/host/slots/slot HOST_SHOTS=1200,3450,4000,8100 build/host/doomed build/host/seq tests/script_seq.txt > build/host/seq.txt || {
+  grep FAIL build/host/seq.txt >&2; echo "FAIL: tests/script_seq.txt" >&2; exit 1; }
+echo "script_seq: $(grep -c ': ok$' build/host/seq.txt) checks passed (step entry, play, patterns, MIDI, save / load, MIDI clock)"
 # the update path from felucca-bsp (ota.c, the update loader) with a package made in the test: the identity, the
 # firmware's own frames, an install that keeps the project slots and the settings, refusals before any erase
 cc -O2 -Wall -Wno-unused-function -o build/host/loader_test tests/loader_test.c

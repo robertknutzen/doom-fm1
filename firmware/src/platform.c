@@ -7,7 +7,7 @@
  *   boot + boot guard   a firmware that crashes at boot falls back to the USB rescue, then to the ROM
  *   USB rescue          OCT- held at power-on: no audio, only the updater (the web installer still works)
  *   updater             the M-UPGRADE SysEx path: the web installer / the hub can always reach the FM-1
- *   USB-MIDI            in and out (midi_get, midi_send)
+ *   MIDI                in over USB and the TRS jack (midi_get), out over USB (midi_send)
  *   USB audio           the output as a class-compliant 16-bit stereo input, 44.1 or 48 kHz
  *   keys, knobs, LEDs   fm1_in.notes / buttons, fm1_input_edges, fm1_enc_take, fm1_led_key (bsp/boards/fm1/fm1_input.h)
  *   screen              240 x 240, lcd_fill, draw_text_box with FONT_S (16 px) / FONT_L (32 px) (gfx.c)
@@ -70,8 +70,11 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
 #define FELUCCA_CDC 0
 #define FELUCCA_UAC 1
 #define FELUCCA_UAC_DEEP 1                      /* dbopl2 may take most of a half: keep a half more in the USB audio ring */
-#define FELUCCA_UART 0
+#define FELUCCA_UART 1                          /* MIDI IN on the TRS jack (midi_uart.c) */
 #include "usb.c"
+#if FELUCCA_UART
+#include "midi_uart.c"                          /* Dinghy 0.4's reader, on the bsp's fm1_uart.h and midi_enqueue() */
+#endif
 
 /* ---- flash: read anywhere; erase / program only the update's staging area and the settings sector */
 #define SETTINGS_AT 0x000FC000u                 /* one 4 KiB sector of Felucca's globals area */
@@ -181,18 +184,28 @@ static int settings_save(const void *p, uint32_t n)   /* p in RAM, n <= 256 */
     return fl_write(SETTINGS_AT, (const uint8_t *)h, sizeof h);   /* the header last: a cut save stays invalid */
 }
 
-/* ---- MIDI over USB: 4-byte USB-MIDI packets, cable 0 */
-static int midi_get(uint8_t *st, uint8_t *d1, uint8_t *d2)   /* 1: a message (status, data 1, data 2) */
+/* ---- MIDI in: USB and the TRS jack share the bsp's ring of 4-byte USB-MIDI packets. One reader only: DOOMed
+ * reads it from the audio ISR (the app's refill), never from the main loop. */
+static int midi_get(uint8_t *st, uint8_t *d1, uint8_t *d2)   /* 1 (USB) or 2 (the TRS jack): a message; 0: none;
+                                                              * -1: the ring overflowed and was emptied: messages
+                                                              * were lost, so end every note */
 {
-    uint32_t pk;
+    uint32_t pk, at;
+    if (midi_in_overflow) {
+        mi_r = mi_w;
+        midi_in_overflow = 0;
+        return -1;
+    }
     if (mi_r == mi_w)
         return 0;
-    pk = midi_in_q[mi_r % MQ];
-    mi_r++;
+    at = mi_r % MQ;
+    pk = midi_in_q[at];
     *st = (uint8_t)(pk >> 8);
     *d1 = (uint8_t)(pk >> 16);
     *d2 = (uint8_t)(pk >> 24);
-    return 1;
+    pk = midi_in_source[at];
+    mi_r++;
+    return pk == 2u ? 2 : 1;
 }
 static void midi_send(uint32_t st, uint32_t d1, uint32_t d2)   /* from the main loop only */
 {
@@ -215,7 +228,11 @@ void fm1_timer5_irq(void)
         fm1_ms++;
     }
     if (usb_due)
-        owed = 1;
+        owed |= 1u;
+#if FELUCCA_UART
+    if (sub % 5u == 2u)
+        owed |= 2u;                             /* the TRS jack at 2 kHz: <= ~7 bytes per call at 31250 baud */
+#endif
     if (++sub == 10u)
         sub = 0;
     if (in_audio) {
@@ -223,8 +240,12 @@ void fm1_timer5_irq(void)
             uac_service();
         return;
     }
-    if (owed)
+    if (owed & 1u)
         usb_poll();
+#if FELUCCA_UART
+    if (owed & 2u)
+        uart_midi_poll();
+#endif
     owed = 0;
 }
 extern void isr_timer5(void);
@@ -390,6 +411,9 @@ void fm1_cstart(void)
     fm1_adc_init();
     fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);   /* (abuf is zero: .bss) */
     usb_start();
+#if FELUCCA_UART
+    uart_midi_init();                           /* before TIMER5: PORTH read-modify-write */
+#endif
     fm1_timer5_start(isr_timer5, 4);
     fm1_guard_lock_top();
     fm1_irq_enable_all();

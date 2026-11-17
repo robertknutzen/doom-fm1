@@ -319,6 +319,7 @@ def main():
         raise SystemExit(f"build: GENMIDI: {e}")
     GEN.mkdir(parents=True, exist_ok=True)
     (GEN / "genmidi.h").write_text(genmidi2c.c_table(lump, genmidi2c.source_name(genmidi)))
+    subprocess.run([sys.executable, str(SRC / "tools" / "gen_art.py"), "-o", str(GEN / "art.h")], check=True)
     print(f"genmidi  {Path(genmidi).name}, sha256 {hashlib.sha256(lump).hexdigest()[:16]}")
     name = "doomed.fwsc"
     if a.release:                   # one digit each: the identity has room for two (X.Y; a .Z only in the text)

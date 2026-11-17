@@ -54,7 +54,7 @@ check(apeak(0.0, 0.19) == 0, f"sound before the first key (peak {apeak(0.0, 0.19
 check(apeak(0.3, 1.4) > 1000, f"the held keys are not heard (peak {apeak(0.3, 1.4)})")
 check(apeak(1.8, 2.2) > 500, f"the MIDI note is not heard (peak {apeak(1.8, 2.2)})")
 
-for p in sorted(Path("build/host").glob("doomed-*.ppm")):
+for p in sorted([*Path("build/host").glob("doomed-*.ppm"), *Path("build/host").glob("seq-*.ppm")]):
     Image.open(p).resize((480, 480), Image.NEAREST).save(p.with_suffix(".png"))
     p.unlink()
     print("screen ->", p.with_suffix(".png"))

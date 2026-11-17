@@ -1,0 +1,199 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The sequencer (firmware/src/seq.c) on its own: every note it starts and ends is logged with the tick, and the log
+ * is checked: step timing, swing, gates, track lengths, mutes, the pattern change at the bar, stop, live recording. */
+#include <stdio.h>
+#include <string.h>
+#include "../firmware/src/seq.h"
+
+typedef struct { uint32_t tick; uint8_t on, track, note, vel; } logev;
+static logev lg[4096];
+static uint32_t lg_n, now;
+static void on(void *c, uint32_t t, uint32_t n, uint32_t v) { (void)c; if (lg_n < 4096u) lg[lg_n++] = (logev){ now, 1, (uint8_t)t, (uint8_t)n, (uint8_t)v }; }
+static void off(void *c, uint32_t t, uint32_t n) { (void)c; if (lg_n < 4096u) lg[lg_n++] = (logev){ now, 0, (uint8_t)t, (uint8_t)n, 0 }; }
+static int bad, checks;
+static void ok(int cond, const char *what) { checks++; if (!cond) { bad++; printf("FAIL: seq: %s\n", what); } }
+
+static seq_project prj;
+static seq s;
+static void run(uint32_t ticks) { while (ticks--) { seq_tick(&s); now++; } }
+static void fresh(void) { seq_project_init(&prj); seq_init(&s, &prj, on, off, 0); lg_n = 0; now = 0; }
+static uint32_t count(int on_, uint32_t track, uint32_t note)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < lg_n; i++) n += lg[i].on == on_ && lg[i].track == track && (!note || lg[i].note == note);
+    return n;
+}
+static uint32_t nth(int on_, uint32_t track, uint32_t note, uint32_t k)   /* the tick of the k-th such event, or ~0 */
+{
+    uint32_t i;
+    for (i = 0; i < lg_n; i++)
+        if (lg[i].on == on_ && lg[i].track == track && (!note || lg[i].note == note) && !k--) return lg[i].tick;
+    return ~0u;
+}
+static int balanced(void)                                 /* every note started was ended, none ended twice */
+{
+    static int16_t held[SEQ_TRACKS][128];
+    uint32_t i, t, n;
+    memset(held, 0, sizeof held);
+    for (i = 0; i < lg_n; i++) {
+        held[lg[i].track][lg[i].note] += lg[i].on ? 1 : -1;
+        if (held[lg[i].track][lg[i].note] < 0 || held[lg[i].track][lg[i].note] > 1) return 0;
+    }
+    for (t = 0; t < SEQ_TRACKS; t++) for (n = 0; n < 128u; n++) if (held[t][n]) return 0;
+    return 1;
+}
+
+int main(void)
+{
+    seq_step *st;
+    uint32_t i;
+
+    ok(sizeof(seq_step) == 9 && sizeof(seq_pattern) == 5 * 64 * 9 + 5 && sizeof(seq_project) == 8 * (5 * 64 * 9 + 5) + 24,
+       "the project is bytes only: 23104 of them");
+    fresh();
+    ok(seq_bpm(&prj) == 120 && prj.swing == 50 && prj.pat[7].len[4] == 16 && prj.level[0] == 100, "a new project: 120 BPM, 16 steps, level 100");
+    seq_set_bpm(&prj, 1000); ok(seq_bpm(&prj) == 300, "tempo clamps at 300");
+    seq_set_bpm(&prj, 1); ok(seq_bpm(&prj) == 30, "and at 30");
+
+    /* a step's notes */
+    st = &prj.pat[0].step[1][0];
+    seq_step_add(st, 60, 100); seq_step_add(st, 64, 90); seq_step_add(st, 67, 80);
+    ok(seq_step_count(st) == 3 && seq_step_has(st, 64) && st->gate == SEQ_GATE_DEFAULT, "three notes in a step, the default gate");
+    seq_step_add(st, 64, 50);
+    ok(seq_step_count(st) == 3 && st->vel[1] == 50, "the same note again changes its velocity");
+    seq_step_add(st, 70, 1); seq_step_add(st, 72, 1);
+    ok(seq_step_count(st) == 4 && !seq_step_has(st, 60) && seq_step_has(st, 72) && st->note[0] == 64, "a fifth note replaces the oldest");
+    seq_step_remove(st, 67);
+    ok(seq_step_count(st) == 3 && st->note[0] == 64 && st->note[1] == 70 && st->note[2] == 72 && !st->note[3], "a note removed, the rest closed up");
+    seq_step_clear(st);
+    ok(seq_step_count(st) == 0 && st->gate == 0, "a step cleared");
+
+    /* timing: steps 0, 4, 8, 12 on the drums, gate 2 (12 ticks) */
+    fresh();
+    for (i = 0; i < 16u; i += 4u) seq_step_add(&prj.pat[0].step[0][i], 36, 100);
+    run(10);
+    ok(lg_n == 0, "nothing plays while stopped");
+    now = 0; seq_start(&s); run(96 * 4);
+    ok(count(1, 0, 36) == 4 && nth(1, 0, 36, 0) == 0 && nth(1, 0, 36, 1) == 96 && nth(1, 0, 36, 3) == 288, "four kicks, a quarter note (96 ticks) apart, the first at once");
+    ok(nth(0, 0, 36, 0) == 12 && nth(0, 0, 36, 3) == 300, "each ends after its gate, 12 ticks");
+    run(96 * 4);
+    ok(count(1, 0, 36) == 8 && nth(1, 0, 36, 4) == 384, "the pattern loops after 16 steps");
+    ok(s.beat == 7 && s.pos[0] == 15, "the beat counter and the position follow");
+    seq_stop(&s);
+    ok(balanced(), "every note that began has ended");
+
+    /* a full-step gate ends before the next step's note; a long gate is cut by its own retrigger */
+    fresh();
+    seq_step_add(&prj.pat[0].step[1][0], 60, 100); prj.pat[0].step[1][0].gate = 4;
+    seq_step_add(&prj.pat[0].step[1][1], 60, 100); prj.pat[0].step[1][1].gate = 255;
+    prj.pat[0].len[1] = 2;
+    seq_start(&s); run(96);
+    ok(nth(0, 1, 60, 0) == 24 && nth(1, 1, 60, 1) == 24 && lg[1].on == 0 && lg[2].on == 1, "a gate of one step: off, then the next step's on, on the same tick");
+    ok(nth(0, 1, 60, 1) == 48 && nth(1, 1, 60, 2) == 48, "a gate longer than the loop ends when the note comes again");
+    seq_stop(&s);
+    ok(balanced() && lg[lg_n - 1].on == 0 && lg[lg_n - 1].tick == 96, "stop ends the held note");
+
+    /* swing: the second step of each pair late */
+    fresh();
+    for (i = 0; i < 4u; i++) seq_step_add(&prj.pat[0].step[0][i], 42, 100);
+    prj.swing = 75;
+    seq_start(&s); run(96);
+    ok(nth(1, 0, 42, 0) == 0 && nth(1, 0, 42, 1) == 36 && nth(1, 0, 42, 2) == 48 && nth(1, 0, 42, 3) == 84, "swing 75 %: steps at 0, 36, 48, 84");
+    seq_stop(&s);
+    prj.swing = 62; lg_n = 0; now = 0;
+    seq_start(&s); run(96);
+    ok(nth(1, 0, 42, 1) == 29, "swing 62 %: the second step 5 ticks late");
+    seq_stop(&s);
+
+    /* track lengths: 3 against 4 */
+    fresh();
+    seq_step_add(&prj.pat[0].step[1][0], 60, 100); prj.pat[0].len[1] = 3;
+    seq_step_add(&prj.pat[0].step[2][0], 48, 100); prj.pat[0].len[2] = 4;
+    seq_start(&s); run(24 * 12);
+    ok(count(1, 1, 60) == 4 && count(1, 2, 48) == 3 && nth(1, 1, 60, 1) == 72 && nth(1, 2, 48, 1) == 96, "a 3-step track and a 4-step track each loop on their own");
+    run(1);
+    ok(nth(1, 1, 60, 4) == 288 && nth(1, 2, 48, 3) == 288, "and meet again after 12 steps");
+    seq_stop(&s);
+
+    /* mute */
+    fresh();
+    for (i = 0; i < 16u; i++) { seq_step_add(&prj.pat[0].step[0][i], 36, 100); seq_step_add(&prj.pat[0].step[3][i], 72, 100); }
+    seq_start(&s); run(24 * 4);
+    prj.mute[3] = 1; run(24 * 4);
+    prj.mute[3] = 0; run(24 * 4);
+    ok(count(1, 0, 36) == 12 && count(1, 3, 72) == 8 && nth(1, 3, 72, 4) == 192, "a muted track starts no notes; unmuted it is in step");
+    seq_stop(&s);
+    ok(balanced(), "mutes leave no note hanging");
+
+    /* patterns: queued for the bar; at once while stopped */
+    fresh();
+    for (i = 0; i < 16u; i++) seq_step_add(&prj.pat[0].step[0][i], 36, 100);
+    seq_step_add(&prj.pat[1].step[0][0], 38, 100); seq_step_add(&prj.pat[1].step[0][1], 40, 100);
+    seq_queue(&s, 3);
+    ok(s.pat == 3 && s.next_pat == SEQ_NO_PATTERN, "stopped: the pattern changes at once");
+    seq_queue(&s, 0);
+    seq_start(&s); run(24 * 5);
+    seq_queue(&s, 1);
+    ok(s.pat == 0 && s.next_pat == 1, "playing: the pattern is queued");
+    run(24 * 13);
+    ok(s.pat == 1 && count(1, 0, 36) == 16 && nth(1, 0, 38, 0) == 384 && nth(1, 0, 40, 0) == 408, "it starts at the bar, from its first step");
+    seq_queue(&s, 1);
+    ok(s.next_pat == SEQ_NO_PATTERN, "queueing the playing pattern queues nothing");
+    seq_queue(&s, 0); seq_queue(&s, 1);
+    ok(s.next_pat == SEQ_NO_PATTERN, "nor does going back to it");
+    seq_stop(&s);
+
+    /* continue */
+    fresh();
+    for (i = 0; i < 16u; i++) seq_step_add(&prj.pat[0].step[0][i], 36, 100);
+    seq_start(&s); run(24 * 3 + 5);
+    seq_stop(&s); run(50);
+    seq_continue(&s); run(24);
+    ok(count(1, 0, 36) == 5 && nth(1, 0, 36, 4) == 24 * 3 + 5 + 50 + 19, "continue goes on from where it stopped");
+    seq_stop(&s);
+
+    /* live recording: late keys land on the step that began, early ones on the next and are not played twice */
+    fresh();
+    s.rec = 1;
+    seq_start(&s); run(24 * 2 + 3);                       /* 3 ticks into step 2 */
+    seq_rec_on(&s, 1, 60, 90);
+    run(30); seq_rec_off(&s, 1, 60);                      /* held 30 ticks: gate 5 */
+    ok(seq_step_has(&prj.pat[0].step[1][2], 60) && prj.pat[0].step[1][2].vel[0] == 90 && prj.pat[0].step[1][2].gate == 5, "a key just after a step lands on it, its length the gate");
+    run(24 * 2 - 9);                                      /* 4*24 + 20: 20 ticks into step 4 */
+    seq_rec_on(&s, 1, 62, 100);
+    ok(seq_step_has(&prj.pat[0].step[1][5], 62), "a key late in a step lands on the next");
+    run(10);                                              /* step 5 has begun */
+    ok(count(1, 1, 62) == 0, "which does not play it again under the finger");
+    run(2); seq_rec_off(&s, 1, 62);
+    ok(prj.pat[0].step[1][5].gate == 2, "its gate from the key (12 ticks)");
+    run(24 * 4 - 36 + 20);                                /* 8*24 + 20 */
+    seq_rec_on(&s, 0, 38, 100); run(2); seq_rec_off(&s, 0, 38);   /* a drum hit, released before its step */
+    run(24);
+    ok(seq_step_has(&prj.pat[0].step[0][9], 38) && count(1, 0, 38) == 0, "an early key released before its step: still not played twice");
+    lg_n = 0;
+    run(24 * 16);
+    ok(count(1, 1, 60) == 1 && count(1, 1, 62) == 1 && count(1, 0, 38) == 1, "the next time round all three play");
+    s.rec = 0;
+    seq_rec_on(&s, 1, 70, 100);
+    ok(!seq_step_has(&prj.pat[0].step[1][s.pos[1]], 70), "nothing is recorded with REC off");
+    seq_stop(&s);
+    s.rec = 1; seq_rec_on(&s, 1, 71, 100);
+    for (i = 0; i < 16u && !seq_step_has(&prj.pat[0].step[1][i], 71); i++) {}
+    ok(i == 16, "nor while stopped");
+
+    /* more notes than the player holds: the oldest ends early, none hangs */
+    fresh();
+    for (i = 0; i < 16u; i++) {
+        uint32_t k;
+        for (k = 0; k < 4u; k++) seq_step_add(&prj.pat[0].step[1 + i % 4][i], 40 + 4 * i + k, 100);
+        prj.pat[0].step[1 + i % 4][i].gate = 200;
+    }
+    seq_start(&s); run(24 * 16);
+    ok(s.n_held == SEQ_HELD, "the player holds at most 24 notes");
+    seq_stop(&s);
+    ok(balanced(), "and ends every one");
+
+    if (bad) return 1;
+    printf("seq: %d checks passed (steps, swing, gates, lengths, mutes, patterns, recording)\n", checks);
+    return 0;
+}
