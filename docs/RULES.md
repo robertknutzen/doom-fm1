@@ -11,7 +11,7 @@ has habits. These are the ones that cost the SLOOP / sloopDX / zp12 people time;
   `__udivdi3`, which is not there: the link fails. Shift instead, or divide 32-bit values.
 - **A division by zero does not crash.** It gives a wrong value (the trap is off, as SLOOP has it, because the
   compiler may compute a division ahead of the test that guards it). Test your divisors.
-- Compute constants on your computer and write them into the source as numbers (see `INC_C9` in oplbox.c).
+- Compute constants on your computer and write them into the source as numbers (see `INC_C9` in doomed.c).
 
 ## The build checks
 
@@ -22,7 +22,7 @@ has habits. These are the ones that cost the SLOOP / sloopDX / zp12 people time;
   like one counts too: `-32767 << 7` is 0xFFC00080, whatever you meant by it. Change the arithmetic so that value
   never appears as a constant (clamp to another range, or shift after the clamp instead of before);
 - code outside `bsp/` and `hal/` touches a hardware register (a raw address, a `volatile` pointer cast, inline
-  asm): put a helper in `hal/` (OPLBOX's own; `bsp/` is felucca-bsp's, vendored) and call it;
+  asm): put a helper in `hal/` (DOOMed's own; `bsp/` is felucca-bsp's, vendored) and call it;
 - code that runs while the flash is busy (`.ram_text`, the flash driver) calls anything.
 
 ## The audio interrupt
@@ -36,7 +36,7 @@ runs late the sound crackles; when it never ends the watchdog resets the FM-1.
   room.
 - No flash, no screen, no `platform_poll()`, no waiting in it.
 - Share with the main loop through `volatile` variables, one writer each. A 32-bit store is atomic; a struct
-  is not: write the parts in an order that is safe to see half-done (oplbox.c sets the pitch before the gate).
+  is not: write the parts in an order that is safe to see half-done (doomed.c sets the pitch before the gate).
 
 ## The main loop
 
@@ -47,7 +47,7 @@ runs late the sound crackles; when it never ends the watchdog resets the FM-1.
 ## When it crashes
 
 A fault shows a red screen with three numbers: the vector, the **PC** (where it happened) and the return
-address. Look the PC up in `build/oplbox.dis` (the disassembly the build writes). Then it restarts.
+address. Look the PC up in `build/doomed.dis` (the disassembly the build writes). Then it restarts.
 
 If it crashes during boot, twice, the FM-1 starts in the USB rescue by itself, where the updater still works:
 install a fixed build. You can always force the rescue: hold **OCT-** while switching on.
