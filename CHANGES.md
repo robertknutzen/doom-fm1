@@ -1,4 +1,4 @@
-# DOOMed 0.1 (unreleased, identity FM-1_951; not yet run on an FM-1)
+# DOOMed 0.1 (unreleased, identity FM-1_951; runs on an FM-1)
 
 The first version, forked from OPLBOX at cd008e1.
 

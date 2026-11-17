@@ -7,8 +7,8 @@ library played them. It is a five-track step sequencer and a five-part MIDI soun
 DOOMed is a fork of [OPLBOX](https://github.com/LXXero/oplbox) (GPL-3.0), which is built on Dinghy, Felucca and
 SLOOP. It keeps their boot path, update loader, USB rescue and installer unchanged.
 
-**Status: 0.1, not released and not yet run on an FM-1.** Everything below has been checked in the host simulator
-only.
+**Status: 0.1, not released. It runs on an FM-1:** installed with `tools/fm1_install.py`, playing patterns and MIDI,
+with saving and loading, the voice count and the mixer in use. The host simulator's tests cover the rest.
 
 ![The main screen, the grid, the scope and the menu](docs/views.png)
 
@@ -94,9 +94,8 @@ design.
 
 ## Install
 
-**Not yet.** This firmware has not run on an FM-1. Before the first install, read
-[docs/HARDWARE.md](docs/HARDWARE.md): the exact command, the way back to M-VAVE's firmware, and what to do if the
-screen stays black.
+Before the first install, read [docs/HARDWARE.md](docs/HARDWARE.md): the exact command, the way back to M-VAVE's
+firmware, and what to do if the screen stays black.
 
 Installation is the same as for any Felucca-family firmware: `tools/fm1_install.py doomed-0.1.fwsc`, or a local
 file through the FM-1 Firmware Hub. To open the USB rescue, hold **OCT−** before switching on. The screen then
