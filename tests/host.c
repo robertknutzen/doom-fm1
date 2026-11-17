@@ -111,14 +111,14 @@ typedef struct { uint32_t t, keys; int btn; uint8_t st, d1, d2; int enc, clicks;
                  uint32_t usb, usb_n; uint8_t body[128]; } host_ev_t;
 enum { CHK_SAVE = 1, CHK_SAME, CHK_DIFFERS, CHK_NOTE, CHK_EMPTY, CHK_IS, CHK_WITHIN };
 static const host_ev_t SCRIPT0[] = {
-    {200, 1u << 7, -1, 0, 0, 0},                                /* C4 */
-    {700, 1u << 7 | 1u << 11 | 1u << 14, -1, 0, 0, 0},          /* + E4 G4: a chord */
-    {1500, 0, -1, 0, 0, 0},
-    {1700, 0, -1, 0x90, 81, 120},                               /* MIDI in: A5 */
-    {2300, 0, -1, 0x80, 81, 0},
-    {2500, 0, BTN_OCT_UP, 0, 0, 0},
-    {2700, 1u << 2 | 1u << 9, -1, 0, 0, 0},                     /* G4 + D5, an octave up */
-    {3400, 0, -1, 0, 0, 0},
+    {200, 1u << 7, -1, 0, 0, 0, -1},                                /* C4 */
+    {700, 1u << 7 | 1u << 11 | 1u << 14, -1, 0, 0, 0, -1},          /* + E4 G4: a chord */
+    {1500, 0, -1, 0, 0, 0, -1},
+    {1700, 0, -1, 0x90, 81, 120, -1},                               /* MIDI in: A5 */
+    {2300, 0, -1, 0x80, 81, 0, -1},
+    {2500, 0, BTN_OCT_UP, 0, 0, 0, -1},
+    {2700, 1u << 2 | 1u << 9, -1, 0, 0, 0, -1},                     /* G4 + D5, an octave up */
+    {3400, 0, -1, 0, 0, 0, -1},
 };
 static const host_ev_t *script = SCRIPT0;
 static uint32_t host_saved, host_failed;

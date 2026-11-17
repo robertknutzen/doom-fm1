@@ -4,7 +4,11 @@
 """Build DOOMed (a fork of OPLBOX, which is based on Dinghy by zvenson, on felucca-bsp's chip and board layer in
 firmware/bsp/): the app, the update loader and an installable .fwsc package.
 
-  tools/build.py [--release X.Y[-suffix]]
+  tools/build.py GENMIDI=path [--release X.Y[-suffix]]
+
+GENMIDI (an argument, --genmidi, or the environment variable) is a WAD with a GENMIDI lump or the lump as an .op2
+file: the instrument bank built into the firmware (tools/genmidi2c.py makes build/gen/genmidi.h from it; none is in
+the repository, tools/get_genmidi.sh fetches two free ones).
 
 Outputs in build/: doomed.bin (app), loader/ota.bin (update loader),
 doomed.fwsc (package; doomed-X.Y.fwsc with --release X.Y). See README.md for the toolchain and the SDK.
@@ -33,6 +37,7 @@ GEN = OUT / "gen"
 LDR = OUT / "loader"
 sys.path.insert(0, str(SRC / "tools"))
 import fm1pkg_make  # noqa: E402
+import genmidi2c  # noqa: E402
 import lz4blk  # noqa: E402
 
 APP_XIP = 0x02000120                # app.bin offset 0 in the XIP map; the SPL jumps here
@@ -155,7 +160,7 @@ def build_loader():
 # ---- app
 
 def build_app():
-    inc = [*BSP_INC, "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen"]   # hal/: DOOMed's own hardware files
+    inc = [*BSP_INC, "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", "-Ibuild/gen"]   # hal/: DOOMed's own hardware files; build/gen: genmidi.h
     # the app (platform included) at -Os like Dinghy: at -O2 the USB stack babbles on the device (USB-MIDI IN,
     # dinghy tools/build.py; OPLBOX 0.4.1 dropped off USB on every SysEx). The OPL core, the budget, is its own
     # object at -O2.
@@ -295,7 +300,26 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_9XY, version string X.Y")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
+    ap.add_argument("--genmidi", help="a WAD with a GENMIDI lump, or the lump as an .op2 file (default: $GENMIDI)")
+    ap.add_argument("assign", nargs="*", metavar="GENMIDI=path", help="the same, as make-style arguments")
     a = ap.parse_args()
+    genmidi = a.genmidi or os.environ.get("GENMIDI")
+    for kv in a.assign:
+        if not kv.startswith("GENMIDI="):
+            raise SystemExit(f"build: unknown argument {kv!r} (GENMIDI=path, --release X.Y)")
+        genmidi = kv[len("GENMIDI="):]
+    if not genmidi:
+        raise SystemExit("build: no GENMIDI. The instrument bank is not in the repository: give a WAD that has a GENMIDI\n"
+                         "lump (doom.wad, doom2.wad, freedoom1.wad) or the lump as an .op2 file:\n"
+                         "    ./build.sh GENMIDI=path/to/doom2.wad\n"
+                         "tools/get_genmidi.sh fetches two free banks (Freedoom's, DMXOPL) into .cache/genmidi/.")
+    try:
+        lump = genmidi2c.load(genmidi)
+    except genmidi2c.GenmidiError as e:
+        raise SystemExit(f"build: GENMIDI: {e}")
+    GEN.mkdir(parents=True, exist_ok=True)
+    (GEN / "genmidi.h").write_text(genmidi2c.c_table(lump, genmidi2c.source_name(genmidi)))
+    print(f"genmidi  {Path(genmidi).name}, sha256 {hashlib.sha256(lump).hexdigest()[:16]}")
     name = "doomed.fwsc"
     if a.release:                   # one digit each: the identity has room for two (X.Y; a .Z only in the text)
         m = re.fullmatch(r"(\d)\.(\d)(\.\d)?(-[A-Za-z0-9]+)?", a.release)

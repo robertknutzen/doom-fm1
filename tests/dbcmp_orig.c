@@ -1,5 +1,6 @@
-/* the unmodified DOSBox dbopl (Chocolate Doom's C port, percussion abort() -> break as in DOSBox) */
-#include "../build/dbopl_orig.c"
+/* the unmodified DOSBox dbopl, Chocolate Doom's C port (opl/dbopl.c of the checkout tools/get_chocolate.sh fetches) */
+#include <string.h>
+#include "dbopl.c"
 static Chip chip;
 void orig_init(void) { DBOPL_InitTables(); memset(&chip, 0, sizeof chip); Chip__Chip(&chip); Chip__Setup(&chip, 49716); }
 void orig_write(unsigned reg, unsigned val) { Chip__WriteReg(&chip, reg, (Bit8u)val); }

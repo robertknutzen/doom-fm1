@@ -1,0 +1,29 @@
+# single notes: three programs, soft and loud, low and high (the frequency table's two ranges and the top octaves)
+0    prog 1 0
+0    on  1 60 100
+400  off 1 60
+500  on  1 62 64
+900  off 1 62
+1000 on  1 24 127
+1300 off 1 24
+1400 on  1 5 90
+1700 off 1 5
+1800 on  1 108 90
+2100 off 1 108
+2200 on  1 127 1
+2500 off 1 127
+2600 prog 1 33
+2600 on  1 36 110
+3000 off 1 36
+3100 prog 1 80
+3100 on  1 72 80
+3300 on  1 76 80
+3500 off 1 72
+3500 off 1 76
+# a note-on with velocity 0 is a note-off
+3600 on  1 60 100
+3900 on  1 60 0
+4000 prog 1 127
+4000 on  1 60 100
+4400 off 1 60
+5000 end

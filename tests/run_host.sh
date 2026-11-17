@@ -2,11 +2,60 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Run firmware/src/doomed.c on this computer (tests/host.c): build/host/doomed.wav and the screens as PNG.
 # Then check them, so a drawing or sound regression fails here (exit 1) instead of passing silently.
+#
+#   tests/run_host.sh GENMIDI=path          (or GENMIDI in the environment)
+#
+# GENMIDI is a WAD with a GENMIDI lump or the lump as an .op2 file: the instrument bank, which is not in the
+# repository (tools/get_genmidi.sh fetches two free ones into .cache/genmidi/). With Chocolate Doom's source and the
+# original dbopl in .cache/ (tools/get_chocolate.sh) the voice engine's register writes are compared with Doom's own
+# driver's and the OPL core's samples with the original's; without them those two comparisons are skipped, and said so.
 set -e
 cd "$(dirname "$0")/.."
-mkdir -p build/host
+for a in "$@"; do case "$a" in GENMIDI=*) GENMIDI="${a#GENMIDI=}";; *) echo "run_host.sh: unknown argument $a" >&2; exit 2;; esac; done
+if [ -z "$GENMIDI" ]; then
+  echo "run_host.sh: no GENMIDI. Give a WAD with a GENMIDI lump or an .op2 file: tests/run_host.sh GENMIDI=path" >&2
+  echo "(the bank is not in the repository; tools/get_genmidi.sh fetches Freedoom's and DMXOPL's into .cache/genmidi/)" >&2
+  exit 2
+fi
+mkdir -p build/host build/gen
 rm -f build/host/doomed-*.ppm build/host/doomed-*.png build/host/doomed.wav
-HOST_CC="cc -O2 -Wall -Wno-unused-function -DDINGHY_HOST -DAPP_VER=\"${APP_VER:-dev}\" -DDBOPL2_SCOPE_N=512 -Ifirmware/src -Ifirmware/gen"
+# the GENMIDI tool: a made-up lump bare and in WADs, what it refuses, the free banks when they are in .cache/
+python3 tests/genmidi_test.py build/host
+python3 tools/genmidi2c.py "$GENMIDI" -o build/gen/genmidi.h
+python3 tools/genmidi2c.py "$GENMIDI" --lump build/host/genmidi.op2
+# the voice engine (firmware/src/oplvoice.c): its own rules on a made-up bank, then phrases through it, the register
+# writes printed (tests/opltrace.c), against Chocolate Doom's i_oplmusic.c on the same phrases (tests/chocolate_ref.c)
+cc -std=c11 -O2 -Wall -Wextra -Werror -c -o build/host/oplvoice.o firmware/src/oplvoice.c
+cc -O2 -Wall -Wno-unused-function -DDBOPL2_SCOPE_N=512 -c -o build/host/dbopl2.o firmware/src/dbopl2.c
+cc -std=c11 -O2 -Wall -Wextra -Werror -o build/host/oplvoice_test tests/oplvoice_test.c build/host/oplvoice.o
+build/host/oplvoice_test
+cc -std=c11 -D_POSIX_C_SOURCE=200809L -O2 -Wall -Wextra -Werror -o build/host/opltrace tests/opltrace.c build/host/oplvoice.o build/host/dbopl2.o
+PHRASES="single double drums bend"
+for p in $PHRASES steal; do build/host/opltrace build/host/genmidi.op2 tests/phrases/$p.txt > build/host/trace_$p.txt; done
+CD=.cache/chocolate-doom
+if [ -f $CD/src/i_oplmusic.c ]; then
+  cc -std=gnu11 -O1 -w -DDISABLE_SDL2MIXER -Itests/chocolate_stub -I$CD/src -I$CD/opl -Itests -o build/host/chocolate_ref tests/chocolate_ref.c
+  for p in $PHRASES; do
+    build/host/chocolate_ref build/host/genmidi.op2 tests/phrases/$p.txt > build/host/ref_$p.txt
+    grep -v '^#' build/host/trace_$p.txt | cmp -s - build/host/ref_$p.txt || {
+      echo "FAIL: phrase $p: the register writes differ from Chocolate Doom's (diff build/host/trace_$p.txt build/host/ref_$p.txt)" >&2; exit 1; }
+  done
+  echo "opltrace: $(echo $PHRASES | wc -w) phrases, $(cat build/host/ref_*.txt | wc -l) register writes, the same as Chocolate Doom's i_oplmusic.c"
+else
+  echo "opltrace: SKIPPED the comparison with Chocolate Doom (no $CD: tools/get_chocolate.sh)"
+fi
+# the phrase that runs out of voices: DOOMed's own rules there, so no comparison; notes must have been cut
+grep -q '^# [1-9][0-9]* notes cut' build/host/trace_steal.txt || { echo "FAIL: phrase steal cut no note" >&2; exit 1; }
+# the OPL core (firmware/src/dbopl2.c) against the original dbopl on those traces, sample for sample
+if [ -f .cache/dbopl/dbopl.c ]; then
+  cc -O2 -w -I.cache/dbopl -c -o build/host/dbcmp_orig.o tests/dbcmp_orig.c
+  cc -O2 -w -Ifirmware/src -c -o build/host/dbcmp_new.o tests/dbcmp_new.c
+  cc -O2 -Wall -o build/host/dbcmp tests/dbcmp.c build/host/dbcmp_orig.o build/host/dbcmp_new.o -lm
+  for p in $PHRASES steal; do build/host/dbcmp build/host/trace_$p.txt; done
+else
+  echo "dbcmp: SKIPPED the comparison with the original dbopl (no .cache/dbopl: tools/get_chocolate.sh)"
+fi
+HOST_CC="cc -O2 -Wall -Wno-unused-function -DDINGHY_HOST -DAPP_VER=\"${APP_VER:-dev}\" -DDBOPL2_SCOPE_N=512 -Ifirmware/src -Ifirmware/gen -Ibuild/gen"
 $HOST_CC -o build/host/doomed firmware/src/doomed.c firmware/src/dbopl2.c
 build/host/doomed build/host/doomed
 # the update path from felucca-bsp (ota.c, the update loader) with a package made in the test: the identity, the
@@ -17,44 +66,4 @@ build/host/loader_test
 cc -O2 -Wall -Ifirmware/src -o build/host/flash_id_test tests/flash_id_test.c
 build/host/flash_id_test
 if grep -n '== 0x856014' firmware/src/platform.c firmware/src/recovery.c; then echo "bare flash ID comparison"; exit 1; fi
-python3 - <<'PY'
-import array, sys, wave
-from pathlib import Path
-from PIL import Image
-
-bad = []
-def check(ok, what):
-    if not ok: bad.append(what)
-
-def rgb(r, g, b):                       # RGB() in gfx.c, then RGB565 -> 8 bit as host.c writes the PPM
-    c = (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
-    return ((c >> 11) * 255 // 31, (c >> 5 & 63) * 255 // 63, (c & 31) * 255 // 31)
-BLACK, MUTE, TXT = (0, 0, 0), rgb(110, 110, 110), rgb(220, 220, 220)   # C_BLACK, C_MUTE, C_TXT
-
-# the screen at 3000 ms (tests/host.c SHOT): something drawn, and the battery icon (doomed.c batt_draw at
-# x 225, y 5) with the 2 bars of 3 that host.c's stand-in count, HOST_BATT 575, gives
-p = Path("build/host/doomed-3000.ppm")
-check(p.exists(), "no screen at 3000 ms")
-if p.exists():
-    im = Image.open(p).convert("RGB")
-    check(len(im.getcolors(240 * 240)) > 2, "screen at 3000 ms is blank")
-    for xy, want, what in [((225, 5), MUTE, "icon body"), ((236, 8), MUTE, "icon terminal"),
-                           ((227, 8), TXT, "bar 1"), ((230, 8), TXT, "bar 2"), ((233, 8), BLACK, "bar 3 off")]:
-        got = im.getpixel(xy)
-        check(got == want, f"battery {what} at {xy}: {got}, want {want}")
-
-# the sound: 6.5 s of the default script (tests/host.c end_ms)
-w = wave.open("build/host/doomed.wav")
-check((w.getnchannels(), w.getsampwidth(), w.getframerate()) == (2, 2, 44100), "WAV is not 16-bit stereo 44.1 kHz")
-check(w.getnframes() >= 44100 * 6, f"WAV is {w.getnframes()} frames, want 6.5 s")
-s = array.array("h", w.readframes(w.getnframes()))
-peak = max(map(abs, s), default=0)
-
-for p in sorted(Path("build/host").glob("doomed-*.ppm")):
-    Image.open(p).resize((480, 480), Image.NEAREST).save(p.with_suffix(".png"))
-    p.unlink()
-    print("screen ->", p.with_suffix(".png"))
-for b in bad: print("FAIL:", b, file=sys.stderr)
-if bad: sys.exit(1)
-print("checks passed: screen, battery icon, sound file (peak %d)" % peak)
-PY
+python3 tests/check_host.py

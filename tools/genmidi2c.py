@@ -108,6 +108,11 @@ def instruments(lump):
     return out
 
 
+def source_name(path):
+    """the source's file name, safe inside a C string and a comment"""
+    return "".join(c if c.isalnum() or c in "._-" else "_" for c in Path(path).name)
+
+
 def c_table(lump, source):
     ins = instruments(lump)
     sha = hashlib.sha256(lump).hexdigest()
@@ -143,7 +148,7 @@ def main():
     except GenmidiError as e:
         sys.stderr.write(f"genmidi2c: {e}\n")
         return 1
-    source = "".join(c if c.isalnum() or c in "._-" else "_" for c in Path(a.source).name)
+    source = source_name(a.source)
     if a.lump:
         a.lump.parent.mkdir(parents=True, exist_ok=True)
         a.lump.write_bytes(lump)
