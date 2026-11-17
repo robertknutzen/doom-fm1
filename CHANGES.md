@@ -17,6 +17,7 @@ The first version, forked from OPLBOX at cd008e1.
   `fl_plain_window_init` sets up and nothing called. Every slot read as empty after a save.
 - The USB name is `DOOMed FM-1` (MIDI port and audio device), not `Felucca`.
 - The EDIT cursor is a white frame with a black line inside, not orange: track 2 is orange too.
+- EDIT: the gate set with K2 carries on to the next notes entered on empty steps, not back to 2.
 - The sequencer: five tracks, 64 steps, eight patterns, nine project slots at OPLBOX's slot addresses.
 - MIDI in over USB and the TRS jack (Dinghy 0.4's reader), channel blocks, MIDI clock.
 - The status bar and face, drawn in `tools/gen_art.py`.

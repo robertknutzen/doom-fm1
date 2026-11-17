@@ -165,4 +165,18 @@
 11150 midi 0x90 62 100
 11150 midi 0x90 64 100
 11200 within 2 0 4 10 18   # ten notes: more than nine voices sound
-11300 end
+# EDIT: a gate set with K2 stays for the next notes entered (track 2, steps 11 and 12)
+11250 btn 7
+11300 btn 6
+11320 is 2 0 7 1
+11350 enc 2 10
+11400 is 0 1 10 0
+11400 is 0 1 11 0
+11450 enc 3 2
+11500 keys 2
+11550 keys 0
+11600 keys 2
+11650 keys 0
+11700 within 0 1 10 262400 262527   # gate 4, one note
+11700 within 0 1 11 262400 262527   # the next step: gate 4 too, not 2
+11800 end

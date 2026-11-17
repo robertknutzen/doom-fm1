@@ -304,6 +304,11 @@ static void app_audio(int32_t *out, uint32_t n)
 
 /* ---- the chip and the project, from the main loop with the ISR off them */
 static uint32_t rec_arm;                      /* REC: the keys and MIDI are recorded while the pattern plays */
+static uint32_t entry_gate = SEQ_GATE_DEFAULT;   /* EDIT: the gate K2 set last, given to a note entered on a fresh step */
+static uint32_t step_gate(const seq_step *st) /* the gate a step plays at, or an empty one will get */
+{
+    return st->gate ? st->gate : seq_step_count(st) ? SEQ_GATE_DEFAULT : entry_gate;
+}
 
 static void chip_off(void)                    /* main takes the chip: the ISR that may be running finishes */
 {
@@ -659,7 +664,7 @@ static void draw_grid_info(uint32_t page)
     p = catn(cat(p, "/4  LEN "), len_of(sel), 2);
     if (edit) {
         p = catn(cat(p, "  STEP "), cur + 1u, 2);
-        p = catn(cat(p, "  GATE "), st->gate ? st->gate : SEQ_GATE_DEFAULT, 3);
+        p = catn(cat(p, "  GATE "), step_gate(st), 3);
         if (seq_step_count(st)) catn(cat(p, "  VEL "), st->vel[0], 3);
     }
     cv_tiny(3, 2, s, C_LABEL);
@@ -1048,7 +1053,7 @@ static void app_main(void)
             else if (edit) {
                 seq_step *st = &pat_now()->step[sel][cur];
                 if (k1) { cur = (uint32_t)wrap((int32_t)cur + k1, (int32_t)len_of(sel)); entered = 0; }
-                if (k2) st->gate = (uint8_t)clampi((st->gate ? st->gate : (int32_t)SEQ_GATE_DEFAULT) + k2, 1, 255);
+                if (k2) { st->gate = (uint8_t)clampi((int32_t)step_gate(st) + k2, 1, 255); entry_gate = st->gate; }
                 if (k4) for (i = 0; i < SEQ_NOTES; i++) if (st->note[i]) st->vel[i] = (uint8_t)clampi(st->vel[i] + 4 * k4, 1, 127);
                 if (b & (1u << BTN_SEL)) seq_step_clear(st);
                 if (b & (1u << BTN_ENV)) { cur = (cur + 1u) % len_of(sel); entered = 0; }
@@ -1080,6 +1085,7 @@ static void app_main(void)
                 if (!sel) last_drum = i;
                 if (edit && view != V_MENU && !(rec_arm && sq.playing)) {
                     seq_step *st = &pat_now()->step[sel][cur];
+                    if (!seq_step_count(st) && !st->gate) st->gate = (uint8_t)entry_gate;   /* a fresh step: the gate set last */
                     if (seq_step_has(st, i)) seq_step_remove(st, i); else seq_step_add(st, i, set.key_vel);
                     entered = 1;
                 }
@@ -1166,7 +1172,7 @@ static void app_main(void)
             SHOW(S_FACE, mood | nod << 4, draw_bar_face(mood, nod));
             SHOW(S_STEP, edit ? cur + 1u : sq.playing ? sq.pos[sel] + 1u : 0u, draw_bar_step(shown[S_STEP]));
             {   const seq_step *st = &pat_now()->step[sel][cur];
-                uint32_t gate = st->gate ? st->gate : SEQ_GATE_DEFAULT, vel = seq_step_count(st) ? st->vel[0] : 0u;
+                uint32_t gate = step_gate(st), vel = seq_step_count(st) ? st->vel[0] : 0u;
                 if (edit) SHOW(S_INFO, cpu | 1u << 10 | gate << 11 | vel << 19 | 1u << 31, draw_bar_info(cpu, 0, 0, 1, gate, vel));
                 else SHOW(S_INFO, cpu | len_of(sel) << 10 | (uint32_t)prj.swing << 17, draw_bar_info(cpu, len_of(sel), prj.swing, 0, 0, 0));
             }

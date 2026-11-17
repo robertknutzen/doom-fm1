@@ -7,15 +7,15 @@
 - **Main view:** one row per track: a lamp that flashes on each note, the track (`D`, `2`-`5`), the patch number
   and name (the drum row names the last drum key played), the level bar or `MUTE`, and the octave (the drums show
   the key window, `W1`-`W3`). Below the rows are the selected track's 64 steps, 16 per row. Lit steps have notes,
-  the white step is the playhead, and an amber frame marks the EDIT cursor.
+  the white step is the playhead, and a white frame marks the EDIT cursor.
 - **Status bar:** TEMPO (dashes while waiting for an external clock), PAT (a small digit is the pattern queued for
   the next bar), the face, VOICES (one segment per chip voice: bright for a held note, dark red while it rings
   out), STEP, the CPU load of the audio interrupt, and the track's length and the swing. In EDIT that last line
   shows the cursor step's gate and velocity instead (amber; `VEL -` for an empty step).
 - **The face** follows the voices in use: bored (none), awake (1-2), grinning (3-5), straining (6-8), screaming
   (all the voices, or a note was just cut to make room). With more than nine voices (VOICES in the menu) the
-  bands are thirds of the count, and the voice meter shows two rows of nine. It shows knocked out after an audio overload, and nods on every
-  beat while playing.
+  bands are thirds of the count, and the voice meter shows two rows of nine. It shows knocked out after an audio
+  overload, and nods on every beat while playing.
 
 ## Buttons and knobs
 
@@ -72,7 +72,7 @@ cursor step's notes.
 | | |
 | --- | --- |
 | **K1** | move the cursor |
-| **K2** | the step's gate, in quarter-steps (2 = half a step, 4 = a full step, longer ties over), shown as `GATE` at the bottom right |
+| **K2** | the step's gate, in quarter-steps (2 = half a step, 4 = a full step, longer ties over), shown as `GATE` at the bottom right. The gate set last carries on: notes entered on empty steps get it too, until you change it |
 | **K4** | the step's velocity |
 | **SCL** | clear the step |
 | **ENV** | skip a step (a rest) |
@@ -81,8 +81,9 @@ While recording a playing pattern, the keys record rather than enter steps.
 
 ## The menu (GLO)
 
-SELECT picks a line (the menu scrolls) and K1 changes its value. ENV runs the action. Actions that destroy something (LOAD, COPY,
-CLEAR, NEW, and SAVE over a used slot) ask `ENV: SURE?` and need a second ENV within three seconds.
+SELECT picks a line (the menu scrolls) and K1 changes its value. ENV runs the action. Actions that destroy
+something (LOAD, COPY, CLEAR, NEW, and SAVE over a used slot) ask `ENV: SURE?` and need a second ENV within three
+seconds.
 
 | | |
 | --- | --- |
@@ -97,8 +98,8 @@ CLEAR, NEW, and SAVE over a used slot) ask `ENV: SURE?` and need a second ENV wi
 | CLEAR TRACK / CLEAR PATTERN | the selected track in this pattern / every track in this pattern |
 | NEW PROJECT | an empty project, 120 BPM, the default patches: E1M1's (2 Distortion Guitar, 3 Overdriven Guitar, 4 picked Electric Bass an octave down), 5 String Ensemble |
 
-The MIDI, clock, voice, voice count and velocity settings, and the slot last saved or loaded, survive power-off. The slot
-is loaded again at power-on.
+The MIDI, clock, voice, voice count and velocity settings, and the slot last saved or loaded, survive power-off.
+The slot is loaded again at power-on. Changes made after the last save are not kept: save before switching off.
 
 ## MIDI
 
@@ -111,4 +112,4 @@ is loaded again at power-on.
 | Pitch bend | the upper 7 bits, ±2 semitones, as Doom |
 | Clock, start, continue, stop | with CLOCK set to EXTERNAL |
 
-USB and the TRS jack are merged.
+USB and the TRS jack are merged. Over USB the FM-1 shows up as `DOOMed FM-1`.
