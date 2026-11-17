@@ -10,7 +10,8 @@
   the white step is the playhead, and an amber frame marks the EDIT cursor.
 - **Status bar:** TEMPO (dashes while waiting for an external clock), PAT (a small digit is the pattern queued for
   the next bar), the face, VOICES (one segment per chip voice: bright for a held note, dark red while it rings
-  out), STEP, the CPU load of the audio interrupt, the track's length and the swing.
+  out), STEP, the CPU load of the audio interrupt, and the track's length and the swing. In EDIT that last line
+  shows the cursor step's gate and velocity instead (amber; `VEL -` for an empty step).
 - **The face** follows the voices in use: bored (none), awake (1-2), grinning (3-5), straining (6-8), screaming
   (all nine, or a note was just cut to make room). It shows knocked out after an audio overload, and nods on every
   beat while playing.
@@ -53,7 +54,7 @@ cursor step's notes.
 | | |
 | --- | --- |
 | **K1** | move the cursor |
-| **K2** | the step's gate, in quarter-steps (2 = half a step, 4 = a full step, longer ties over) |
+| **K2** | the step's gate, in quarter-steps (2 = half a step, 4 = a full step, longer ties over), shown as `GATE` at the bottom right |
 | **K4** | the step's velocity |
 | **SCL** | clear the step |
 | **ENV** | skip a step (a rest) |

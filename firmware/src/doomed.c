@@ -760,7 +760,14 @@ static void draw_bar_voices(uint32_t held, uint32_t ringing)   /* bit n: voice n
     cv_blit(148, BAR_Y + 6u);
 }
 static void draw_bar_step(uint32_t step) { cv_begin(32, 26, C_BLACK); cv_number(1, 2, (int32_t)step, 2); cv_blit(202, BAR_Y + 6u); }
-static void draw_bar_info(uint32_t cpu, uint32_t len, uint32_t swing)
+static char *catu(char *d, uint32_t v)        /* decimal, no padding */
+{
+    uint32_t n = v >= 100u ? 3u : v >= 10u ? 2u : 1u;
+    return catn(d, v, n);
+}
+/* the bar's bottom lines: the CPU load; then the track's length and the swing, or in EDIT the cursor step's gate
+ * (quarter steps) and velocity (vel 0: the step is empty, "VEL -") */
+static void draw_bar_info(uint32_t cpu, uint32_t len, uint32_t swing, uint32_t edit_on, uint32_t gate, uint32_t vel)
 {
     char s[20], *p;
     cv_begin(82, 9, C_BAR);
@@ -768,8 +775,13 @@ static void draw_bar_info(uint32_t cpu, uint32_t len, uint32_t swing)
     cv_tiny(2, 1, s, cpu > 85u ? C_RED : C_LABEL);
     cv_blit(5, BAR_Y + 49u);
     cv_begin(90, 9, C_BAR);
-    p = catn(cat(s, "LEN "), len, 2); catn(cat(p, " SW "), swing, 2);
-    cv_tiny(2, 1, s, C_LABEL);
+    if (edit_on) {
+        p = cat(catu(cat(s, "GATE "), gate), " VEL ");
+        if (vel) catu(p, vel); else cat(p, "-");
+    } else {
+        p = catn(cat(s, "LEN "), len, 2); catn(cat(p, " SW "), swing, 2);
+    }
+    cv_tiny(2, 1, s, edit_on ? C_ACC : C_LABEL);
     cv_blit(147, BAR_Y + 49u);
 }
 
@@ -1046,7 +1058,11 @@ static void app_main(void)
             nod = sq.playing && t_beat && fm1_ms - t_beat < 90u;
             SHOW(S_FACE, mood | nod << 4, draw_bar_face(mood, nod));
             SHOW(S_STEP, edit ? cur + 1u : sq.playing ? sq.pos[sel] + 1u : 0u, draw_bar_step(shown[S_STEP]));
-            SHOW(S_INFO, cpu | len_of(sel) << 10 | (uint32_t)prj.swing << 17, draw_bar_info(cpu, len_of(sel), prj.swing));
+            {   const seq_step *st = &pat_now()->step[sel][cur];
+                uint32_t gate = st->gate ? st->gate : SEQ_GATE_DEFAULT, vel = seq_step_count(st) ? st->vel[0] : 0u;
+                if (edit) SHOW(S_INFO, cpu | 1u << 10 | gate << 11 | vel << 19 | 1u << 31, draw_bar_info(cpu, 0, 0, 1, gate, vel));
+                else SHOW(S_INFO, cpu | len_of(sel) << 10 | (uint32_t)prj.swing << 17, draw_bar_info(cpu, len_of(sel), prj.swing, 0, 0, 0));
+            }
         }
         leds(lfo);
     }
