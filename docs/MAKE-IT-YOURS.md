@@ -25,7 +25,7 @@ works: `./build.sh` and `tests/run_host.sh` (see the [README](../README.md)).
 Every FM-1 package carries an identity like `FM-1_990`. The FM-1 reports the one it runs, and installers and the
 hub use it to tell firmwares apart: two firmwares with the same identity look like one.
 
-- DOOMed is `FM-1_95N` (provisional; N = the minor version; OPLBOX is `FM-1_96N`, Dinghy `FM-1_99N`). **Pick your own** in `tools/build.py` (`PRODUCT` and the
+- DOOMed is `FM-1_95N` (not published on the hub; N = the minor version; OPLBOX is `FM-1_96N`, Dinghy `FM-1_99N`). **Pick your own** in `tools/build.py` (`PRODUCT` and the
   `--release` line under it).
 - Keep the form `FM-1_9` + two digits if you can: the web installers then also finish an install that was cut
   off halfway (they resume only the update loaders they know, `FM-1_9NN`).
