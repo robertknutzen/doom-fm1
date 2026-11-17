@@ -404,6 +404,8 @@ void fm1_cstart(void)
     if (boot_mode == BOOT_RECOVERY || recovery_key())
         recovery_main();                        /* OCT- at power-on: the USB rescue */
     flash_ok = FL_JEDEC_OK(FL_FAR(fl_jedec_ram)());
+    fl_plain_window_init();                     /* the project slots are read through XIP (doomed.c slot_ptr): without
+                                                 * the plain window they read decrypted, and every slot looks empty */
     ota_boot_cleanup();
     lcd_init();
     lcd_fill(0, 0, 240, 240, C_BLACK);
