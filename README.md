@@ -28,7 +28,7 @@ with saving and loading, the voice count and the mixer in use. The host simulato
   Chocolate Doom, and the host tests check this.
 - **Screen.** A status bar in the style of an old shooter, drawn from scratch (`tools/gen_art.py`). It shows tempo,
   pattern, a nine-segment voice meter, the step, and a helmeted face that nods on the beat and gets more alarmed
-  as the voices fill up.
+  as the voices fill up. Built with `FACE=` (below), it shows Doom's own face from your WAD instead.
 
 The manual, starting with a step-by-step walkthrough, is [docs/MANUAL.md](docs/MANUAL.md).
 
@@ -45,6 +45,20 @@ tools/get_genmidi.sh                      # Freedoom's (BSD) and DMXOPL's (MIT) 
 
 Freedoom's and DMXOPL's banks can be redistributed. A firmware built from id Software's WADs contains their
 instrument data, so keep such a build to yourself.
+
+## Doom's face in the status bar (optional)
+
+```sh
+./build.sh GENMIDI=~/doom2.wad FACE=~/doom2.wad
+```
+
+`FACE=` takes the status-bar face (the `STF*` patches and the `PLAYPAL` colours) from a Doom WAD at build time
+(`tools/doomface.py`). The bar then shows it at twice its size in place of DOOMed's own face. The voices are its
+health: the more you hold, the more beaten it looks. A note cut to make room is a hit (ouch), every voice held is a
+rampage, a new pattern gives the evil grin, and an audio overload is death. While playing it nods on every beat,
+glances for a beat at the start of each bar (right and left on alternate bars), and changes its look only on the
+beat. Nothing of it is in this repository. It is id Software's art, so a firmware built with it is for your own
+FM-1, and `--release` refuses it.
 
 ## Build
 
@@ -117,6 +131,7 @@ refuse to install, so do not put upstream OPLBOX on such a unit.
 | `firmware/src/platform.c`, `recovery.c`, `bootguard.h`, `firmware/bsp/` | the platform, the rescue, the boot guard, the updater: OPLBOX's, with the flash-ID fix and TRS MIDI switched on |
 | `tools/genmidi2c.py` | GENMIDI (WAD or .op2) to a C table |
 | `tools/gen_art.py` | the status bar's pixel art |
+| `tools/doomface.py` | Doom's status-bar face from your WAD, for `FACE=` |
 | `tests/` | the host simulator and the tests above |
 
 ## Licence

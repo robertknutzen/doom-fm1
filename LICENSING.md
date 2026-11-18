@@ -43,4 +43,6 @@ to it:
 
 "Doom" is a trademark of id Software. "Felucca" and "Hügelton Instruments" are names of Hügelton Instruments.
 "M-VAVE" and "FM-1" belong to their owners. DOOMed is not made or endorsed by any of them. The status bar's art is
-original and drawn by `tools/gen_art.py`. No game graphics are used.
+original and drawn by `tools/gen_art.py`. No game graphics are in this tree. A build given `FACE=` takes Doom's
+status-bar face from that WAD (`tools/doomface.py`): id Software's art, so keep such a build to yourself, as with
+their GENMIDI. `--release` refuses it.

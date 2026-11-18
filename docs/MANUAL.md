@@ -95,6 +95,11 @@ The rest of this manual goes through each part in detail.
   (all the voices, or a note was just cut to make room). With more than nine voices (VOICES in the menu) the
   bands are thirds of the count, and the voice meter shows two rows of nine. It shows knocked out after an audio
   overload, and nods on every beat while playing.
+- **Doom's face** replaces it in a firmware built with `FACE=` (see the README). The voices are its health: the more
+  are held, the more beaten it looks. A note cut to make room is a hit (ouch), every voice held is a rampage, a new
+  pattern gives the evil grin for a second, and an audio overload is death. While playing it nods on every beat,
+  glances for a beat at the start of each bar (right and left on alternate bars), and changes its look only on the
+  beat.
 
 ## Buttons and knobs
 

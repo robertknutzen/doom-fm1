@@ -4,11 +4,14 @@
 """Build DOOMed (a fork of OPLBOX, which is based on Dinghy by zvenson, on felucca-bsp's chip and board layer in
 firmware/bsp/): the app, the update loader and an installable .fwsc package.
 
-  tools/build.py GENMIDI=path [--release X.Y[-suffix]]
+  tools/build.py GENMIDI=path [FACE=path] [--release X.Y[-suffix]]
 
 GENMIDI (an argument, --genmidi, or the environment variable) is a WAD with a GENMIDI lump or the lump as an .op2
 file: the instrument bank built into the firmware (tools/genmidi2c.py makes build/gen/genmidi.h from it; none is in
 the repository, tools/get_genmidi.sh fetches two free ones).
+
+FACE (optional, the same three ways) is a Doom WAD: the status bar then shows Doom's face from it
+(tools/doomface.py makes build/gen/doomface.h). That is id Software's art, so a release build refuses it.
 
 Outputs in build/: doomed.bin (app), loader/ota.bin (update loader),
 doomed.fwsc (package; doomed-X.Y.fwsc with --release X.Y). See README.md for the toolchain and the SDK.
@@ -56,6 +59,7 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 
+DOOMFACE = False                 # FACE=path given: the bar draws doomface.h (main)
 PRODUCT = "FM-1_950"                # DOOMed: 95N, not on the hub (the installers resume update loaders named FM-1_9NN)
 VERSION = None                      # APP_VER for release builds
 
@@ -164,7 +168,8 @@ def build_app():
     # the app (platform included) at -Os like Dinghy: at -O2 the USB stack babbles on the device (USB-MIDI IN,
     # dinghy tools/build.py; OPLBOX 0.4.1 dropped off USB on every SysEx). The OPL core, the budget, is its own
     # object at -O2.
-    flags = [*CFLAGS, *inc, f'-DFELUCCA_ID="{PRODUCT}"', f'-DAPP_VER="{VERSION or "0.0"}"', f"-DDBOPL2_SCOPE_N={SCOPE_N}"]
+    flags = [*CFLAGS, *inc, f'-DFELUCCA_ID="{PRODUCT}"', f'-DAPP_VER="{VERSION or "0.0"}"', f"-DDBOPL2_SCOPE_N={SCOPE_N}",
+             *(["-DDOOMFACE=1"] if DOOMFACE else [])]
     core = [*[f for f in CFLAGS if f != "-Os"], "-O2", *inc, "-DDBOPL2_ON_DEVICE", f"-DDBOPL2_SCOPE_N={SCOPE_N}"]
     tc_all(("cc", "-c", BSP / "chip" / "crt0.S", "-o", OUT / "crt0.o"),
            ("cc", "-c", BSP / "chip" / "fm1_vec.S", "-o", OUT / "fm1_vec.o"),
@@ -296,18 +301,23 @@ def mmio_check():
 
 
 def main():
-    global PRODUCT, VERSION
+    global PRODUCT, VERSION, DOOMFACE
     ap = argparse.ArgumentParser()
     ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_9XY, version string X.Y")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
     ap.add_argument("--genmidi", help="a WAD with a GENMIDI lump, or the lump as an .op2 file (default: $GENMIDI)")
-    ap.add_argument("assign", nargs="*", metavar="GENMIDI=path", help="the same, as make-style arguments")
+    ap.add_argument("--face", help="a Doom WAD: the bar shows its status-bar face (tools/doomface.py; default: $FACE)")
+    ap.add_argument("assign", nargs="*", metavar="GENMIDI=path", help="the same, as make-style arguments (FACE=path too)")
     a = ap.parse_args()
     genmidi = a.genmidi or os.environ.get("GENMIDI")
+    face = a.face or os.environ.get("FACE")
     for kv in a.assign:
-        if not kv.startswith("GENMIDI="):
-            raise SystemExit(f"build: unknown argument {kv!r} (GENMIDI=path, --release X.Y)")
-        genmidi = kv[len("GENMIDI="):]
+        if kv.startswith("GENMIDI="):
+            genmidi = kv[len("GENMIDI="):]
+        elif kv.startswith("FACE="):
+            face = kv[len("FACE="):]
+        else:
+            raise SystemExit(f"build: unknown argument {kv!r} (GENMIDI=path, FACE=path, --release X.Y)")
     if not genmidi:
         raise SystemExit("build: no GENMIDI. The instrument bank is not in the repository: give a WAD that has a GENMIDI\n"
                          "lump (doom.wad, doom2.wad, freedoom1.wad) or the lump as an .op2 file:\n"
@@ -320,6 +330,13 @@ def main():
     GEN.mkdir(parents=True, exist_ok=True)
     (GEN / "genmidi.h").write_text(genmidi2c.c_table(lump, genmidi2c.source_name(genmidi)))
     subprocess.run([sys.executable, str(SRC / "tools" / "gen_art.py"), "-o", str(GEN / "art.h")], check=True)
+    (GEN / "doomface.h").unlink(missing_ok=True)       # a face from an earlier build never comes along unasked
+    if face and a.release:
+        raise SystemExit("build: FACE= is id Software's art, for your own unit: not in a --release build")
+    if face:                        # the Doom face from your own WAD: id's art, for your own unit (LICENSING.md)
+        if subprocess.run([sys.executable, str(SRC / "tools" / "doomface.py"), face, "-o", str(GEN / "doomface.h")]).returncode:
+            raise SystemExit("build: FACE: no face taken (above)")
+        DOOMFACE = True
     print(f"genmidi  {Path(genmidi).name}, sha256 {hashlib.sha256(lump).hexdigest()[:16]}")
     name = "doomed.fwsc"
     if a.release:                   # one digit each: the identity has room for two (X.Y; a .Z only in the text)

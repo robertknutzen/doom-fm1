@@ -46,6 +46,14 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
 #endif
 #include "genmidi.h"                          /* the instrument bank: build/gen/, from the GENMIDI the build was given */
 #include "art.h"                              /* the status bar's sprites: build/gen/, drawn by tools/gen_art.py */
+#ifdef DOOMFACE
+#include "doomface.h"                         /* build FACE=path: Doom's face from your WAD (tools/doomface.py) */
+#define DOOMFACE_BOX_Y 1                      /* the face's box in the bar: the bar's full height for Doom's face */
+#define DOOMFACE_BOX_H 62
+#else
+#define DOOMFACE_BOX_Y 5
+#define DOOMFACE_BOX_H 54
+#endif
 #include "oplvoice.c"                         /* notes -> OPL2 registers, as Doom's sound library wrote them (GPL-2+) */
 #include "seq.c"                              /* the step sequencer */
 
@@ -764,7 +772,7 @@ static void draw_bar_frame(void)
     cv_rect(0, 0, 240, 1, C_BAR_LT); cv_rect(0, 0, 1, 64, C_BAR_LT);
     cv_rect(0, 63, 240, 1, C_BAR_DK); cv_rect(239, 0, 1, 64, C_BAR_DK);
     for (i = 0; i < 4u; i++) { cv_rect(RIVET[i][0], RIVET[i][1], 2, 2, C_BAR_DK); cv_pset(RIVET[i][0], RIVET[i][1], C_BAR_LT); }
-    cv_inset(5, 5, 52, 28); cv_inset(61, 5, 26, 28); cv_inset(91, 5, 52, 54); cv_inset(147, 5, 50, 28); cv_inset(201, 5, 34, 28);
+    cv_inset(5, 5, 52, 28); cv_inset(61, 5, 26, 28); cv_inset(91, DOOMFACE_BOX_Y, 52, DOOMFACE_BOX_H); cv_inset(147, 5, 50, 28); cv_inset(201, 5, 34, 28);
     cv_tiny(16, 37, "TEMPO", C_LABEL); cv_tiny(65, 37, "PAT", C_LABEL); cv_tiny(154, 37, "VOICES", C_LABEL); cv_tiny(206, 37, "STEP", C_LABEL);
     cv_blit(0, BAR_Y);
 }
@@ -777,12 +785,45 @@ static void draw_bar_pat(uint32_t pat, uint32_t next)   /* the pattern; one queu
     if (next < SEQ_PATTERNS) cv_tiny(17, 17, s, C_ACC);
     cv_blit(62, BAR_Y + 6u);
 }
+#ifdef DOOMFACE
+/* Doom's face at twice its size, 48 x 60 in a box the bar's full height: the 24 x 31 window less its bottom row
+ * (only the most beaten frames reach it, with a row of chin) */
+static void draw_bar_face(uint32_t frame, uint32_t nod)   /* nod: 2 px lower, on the beat */
+{
+    const uint8_t *px = DOOMFACE_PX[frame];
+    uint32_t x, y;
+    cv_begin(50, 60, C_BLACK);
+    for (y = 0; y < 30u; y++)
+        for (x = 0; x < DOOMFACE_W; x++) {
+            uint32_t c = px[y * DOOMFACE_W + x];
+            if (c) cv_rect(1 + 2 * (int32_t)x, 2 * (int32_t)y + (nod ? 2 : 0), 2, 2, DOOMFACE_PAL[c]);
+        }
+    cv_blit(92, BAR_Y + 2u);
+}
+/* the face's state, worst last: 0..3 the health from the voices (more held, more beaten, as the original face's moods
+ * 0..3), 4 every voice held (a rampage), 5 a note cut for a new one (a hit: ouch), 6 an audio overload (death).
+ * Playing, the state the face shows changes only on the beat: the worst of the beat just gone. Stopped, it follows
+ * at once. */
+enum { DF_ALL = 4, DF_HIT = 5, DF_DEAD = 6 };
+/* which frame: the state, a new pattern the evil grin for a second (a new weapon), and playing, a glance for a beat
+ * at the start of each bar, right and left on alternate bars (beat counts quarter notes from the start), as Doom's
+ * idle face looks about */
+static uint32_t doomface_frame(uint32_t state, uint32_t evil, uint32_t glance, uint32_t beat)
+{
+    if (state == DF_DEAD) return DOOMFACE_DEAD;
+    if (state == DF_HIT) return DOOMFACE_OUCH(4u);
+    if (state == DF_ALL) return DOOMFACE_KILL(4u);
+    if (evil) return DOOMFACE_EVL(state);
+    return DOOMFACE_ST(state, glance ? ((beat >> 2) & 1u ? 0u : 2u) : 1u);
+}
+#else
 static void draw_bar_face(uint32_t mood, uint32_t nod)
 {
     cv_begin(50, 52, C_BLACK);
     cv_sprite(3, 4 + (nod ? 2 : 0), FACE_W, FACE_H, FACE_PX[mood], FACE_PAL);
     cv_blit(92, BAR_Y + 6u);
 }
+#endif
 static void draw_bar_voices(uint32_t held, uint32_t ringing, uint32_t n)   /* bit v: voice v holds a note / still sounds;
                                                                            * n voices: one row of nine, or two */
 {
@@ -918,7 +959,11 @@ static void app_main(void)
            S_MENU, S_MIX = S_MENU + M_ROWS, S_TEMPO = S_MIX + N_TRACKS, S_PAT, S_FACE, S_VOICES, S_STEP, S_INFO, S_N };
     uint32_t lfo_used = 0, lfo_was = 0;      /* LFO: a key was pressed while it was held (then its release is no tap) */
     uint32_t t_ui = 0, t_batt = 0, t_scope = 0, t_cpu = 0, keys_prev = 0, redraw = 1, t, i, entered = 0;
-    uint32_t set_dirty = 0, t_change = 0, cpu = 0, stolen_seen = 0, t_stolen = 0, beat_seen = 0, t_beat = 0, pat_want;
+    uint32_t set_dirty = 0, t_change = 0, cpu = 0, stolen_seen = 0, t_stolen = 0, beat_seen = 0, t_beat = 0, pat_want, beat_new;
+#ifdef DOOMFACE
+    uint32_t pat_seen = 0xFFu, t_evil = 0;    /* the pattern last seen, and when it changed: the evil grin */
+    uint32_t face_state = 0, face_peak = 0;   /* the face's state shown, and the worst since the last beat */
+#endif
 #ifdef DINGHY_HOST
     host_slots_read();
 #endif
@@ -1163,13 +1208,30 @@ static void app_main(void)
             }
             SHOW(S_VOICES, (held | ring << 18) ^ ring >> 14 ^ (uint32_t)eng.limit << 26, draw_bar_voices(held, ring, eng.limit));
             if (eng.stolen != stolen_seen) { stolen_seen = eng.stolen; t_stolen = fm1_ms | 1u; }
-            if (sq.playing && sq.beat != beat_seen) { beat_seen = sq.beat; t_beat = fm1_ms | 1u; }
+            beat_new = sq.playing && sq.beat != beat_seen;
+            if (beat_new) { beat_seen = sq.beat; t_beat = fm1_ms | 1u; }
             if (!sq.playing) beat_seen = ~0u;
             k = voices_used;
             mood = overload ? FACE_KO : (k >= eng.limit || (t_stolen && fm1_ms - t_stolen < 400u)) ? 4u :   /* by thirds of the voices */
                    3u * k >= 2u * eng.limit ? 3u : 3u * k >= eng.limit ? 2u : k >= 1u ? 1u : 0u;
+#ifdef DOOMFACE
+            if (sq.pat != pat_seen) { if (pat_seen != 0xFFu && sq.playing) t_evil = fm1_ms | 1u; pat_seen = sq.pat; }
+            {   uint32_t now = overload ? (uint32_t)DF_DEAD : t_stolen && fm1_ms - t_stolen < 400u ? (uint32_t)DF_HIT :
+                               k >= eng.limit ? (uint32_t)DF_ALL : mood, fr;
+                if (!sq.playing || now == DF_DEAD) face_state = face_peak = now;
+                else {
+                    if (now > face_peak) face_peak = now;
+                    if (beat_new) { face_state = face_peak; face_peak = now; }
+                }
+                nod = sq.playing && t_beat && fm1_ms - t_beat < 90u;
+                fr = doomface_frame(face_state, t_evil && fm1_ms - t_evil < 1000u,
+                                    sq.playing && t_beat && (beat_seen & 3u) == 0u && fm1_ms - t_beat < 60000u / bpm, beat_seen);
+                SHOW(S_FACE, fr | nod << 8, draw_bar_face(fr, nod));
+            }
+#else
             nod = sq.playing && t_beat && fm1_ms - t_beat < 90u;
             SHOW(S_FACE, mood | nod << 4, draw_bar_face(mood, nod));
+#endif
             SHOW(S_STEP, edit ? cur + 1u : sq.playing ? sq.pos[sel] + 1u : 0u, draw_bar_step(shown[S_STEP]));
             {   const seq_step *st = &pat_now()->step[sel][cur];
                 uint32_t gate = step_gate(st), vel = seq_step_count(st) ? st->vel[0] : 0u;
