@@ -18,7 +18,7 @@ with saving and loading, the voice count and the mixer in use. The host simulato
   each with one of the 128 patches, a level and an octave.
 - **Sequencer.** 64 steps per track, each track with its own length, so tracks of different lengths drift against
   each other. A step holds up to four notes and a gate length. There are 10 patterns per project (0-9), swing, mutes, step
-  entry and live recording. Nine projects fit in the flash slots.
+  entry and live recording. Ten projects fit in the flash slots.
 - **MIDI module.** MIDI comes in over USB and the TRS jack. Channel 10 plays the drums, and four channels in a row
   play tracks 2 to 5 (1-4 by default, or 5-8, 9-12 or 13-16). It takes note on/off, program change, CC 7, CC
   120/123 and pitch bend. The sequencer can follow external MIDI clock, start, continue and stop.

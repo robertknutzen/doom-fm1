@@ -60,7 +60,7 @@ its notes. **K1** sets the tempo, **K4** the swing, and **HOME** goes back to st
 <img src="img/start-07-save-menu.png" width="240" alt="SAVE TO SLOT 1 EMPTY"> <img src="img/start-08-saved.png" width="240" alt="PROJECT SAVED, slot 1 USED">
 
 1. Press **SAVE**. This only opens the menu at `SAVE TO SLOT`.
-2. Turn **K1** to pick a slot, 1–9.
+2. Turn **K1** to pick a slot, 1–10.
 3. Press **SAVE** again to save. The sound stops for about half a second, and the top line reads `PROJECT SAVED`.
    SAVE overwrites a slot that's `USED` without asking. **ENV** saves too, but over a used slot it asks
    `ENV: SURE?` first and needs a second ENV within three seconds.
@@ -176,7 +176,7 @@ seconds.
 | 2ND VOICES | ON: double-voice instruments use two voices, as in Doom. OFF: one, so more notes fit |
 | VOICES | 9, 12, 15 or 18. Nine is Doom on an OPL2 (a Sound Blaster); more run a second OPL2, as Doom's OPL3 mode had 18. More voices cost CPU while they sound: watch the CPU figure (keep it under 85 %). Changing it stops the notes that sound; the pattern plays on |
 | KEY VELOCITY | the panel keys' velocity |
-| SAVE TO SLOT | K1 picks the slot (1-9). Saving stops the sequencer and is silent for about half a second |
+| SAVE TO SLOT | K1 picks the slot (1-10). Saving stops the sequencer and is silent for about half a second |
 | LOAD SLOT | the slot's project replaces the current one |
 | COPY PATTERN TO | the playing pattern onto another |
 | CLEAR TRACK / CLEAR PATTERN | the selected track in this pattern / every track in this pattern |

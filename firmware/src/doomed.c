@@ -6,7 +6,7 @@
  * Voice engine after Chocolate Doom's i_oplmusic.c (GPL-2+): oplvoice.c.
  *
  * Five tracks: D the drums (the percussion bank, keys 35..81), 2..5 melodic. A project is 8 patterns of up to 64
- * steps a track; nine projects fit the flash slots.
+ * steps a track; ten projects fit the flash slots.
  *
  *   PLAY           start from the top / stop      HOME     back to the first step (EDIT: the cursor too)
  *   REC            record what the keys and MIDI play into the pattern, while it plays (the LED says armed)
@@ -364,11 +364,12 @@ static void project_apply(void)               /* (ISR off) the chip and the engi
     tick_acc = 0; ext_left = 0; spt_bpm = 0;
 }
 
-/* ---- the project slots: 9 x 32 KiB at 0x98000, where OPLBOX keeps its songs (platform.c FL_RANGE_OK is unchanged).
+/* ---- the project slots: 10 x 32 KiB at 0x98000, where OPLBOX keeps its songs (nine), and the 32 KiB after them
+ * (0xD8000..0xE0000), all in the data area platform.c's FL_RANGE_OK allows and the update loader keeps.
  * [magic "DMPJ"][length][crc32][version] then the project; a slot OPLBOX wrote has another magic and reads as empty
  * until a project is saved over it. Saving erases eight sectors with the interrupts off (about 0.4 s of silence),
  * so the sequencer is stopped first. */
-#define N_SLOTS 9u
+#define N_SLOTS 10u
 #define SLOT_BASE 0x98000u
 #define SLOT_SIZE 0x8000u
 #define SLOT_MAGIC 0x4A504D44u                /* "DMPJ" */
@@ -490,6 +491,11 @@ static void u2s(char *s, uint32_t v, uint32_t digits)   /* decimal, fixed width,
 }
 static char *cat(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
 static char *catn(char *d, uint32_t v, uint32_t digits) { u2s(d, v, digits); return d + digits; }
+static char *catu(char *d, uint32_t v)        /* decimal, no padding */
+{
+    uint32_t n = v >= 100u ? 3u : v >= 10u ? 2u : 1u;
+    return catn(d, v, n);
+}
 static char *catmax(char *d, const char *s, uint32_t max) { while (*s && max--) *d++ = *s++; *d = 0; return d; }
 
 static void cv_sprite(int32_t x, int32_t y, uint32_t w, uint32_t h, const uint8_t *px, const uint16_t *palette)
@@ -590,7 +596,7 @@ static void draw_header(void)
         cv_text(4, 1, &FONT_S, msg, overload ? C_RED : C_TXT);
     else {
         x = cv_text(4, 1, &FONT_S, APP_NAME, C_RED);
-        s[0] = 'S'; s[1] = set.slot ? (char)('0' + set.slot) : '-'; s[2] = 0;
+        s[0] = 'S'; if (set.slot) catu(s + 1, set.slot); else { s[1] = '-'; s[2] = 0; }
         x = cv_text(x + 10, 1, &FONT_S, s, C_MUTE);
         if (set.clock_ext) x = cv_text(x + 10, 1, &FONT_S, "EXT", C_ACC);
         if (rec_arm) x = cv_text(x + 10, 1, &FONT_S, "REC", C_RED);
@@ -753,7 +759,7 @@ static void menu_value(char *s, uint32_t i)
     case M_SINGLE: cat(s, set.single ? "OFF" : "ON"); break;
     case M_VOICES: catn(s, set.voices, 2); break;
     case M_VEL: catn(s, set.key_vel, 3); break;
-    case M_SAVE: case M_LOAD: p = catn(s, m_slot + 1u, 1); cat(p, slot_used(m_slot) ? " USED" : " EMPTY"); break;
+    case M_SAVE: case M_LOAD: p = catu(s, m_slot + 1u); cat(p, slot_used(m_slot) ? " USED" : " EMPTY"); break;
     case M_COPY: catn(s, m_copy, 1); break;
     case M_CLRTRK: s[0] = sel ? (char)('1' + sel) : 'D'; s[1] = 0; break;
     case M_CLRPAT: catn(s, sq.pat, 1); break;
@@ -853,11 +859,6 @@ static void draw_bar_voices(uint32_t held, uint32_t ringing, uint32_t n)   /* bi
     cv_blit(148, BAR_Y + 6u);
 }
 static void draw_bar_step(uint32_t step) { cv_begin(32, 26, C_BLACK); cv_number(1, 2, (int32_t)step, 2); cv_blit(202, BAR_Y + 6u); }
-static char *catu(char *d, uint32_t v)        /* decimal, no padding */
-{
-    uint32_t n = v >= 100u ? 3u : v >= 10u ? 2u : 1u;
-    return catn(d, v, n);
-}
 /* the bar's bottom lines: the CPU load; then the track's length and the swing, or in EDIT the cursor step's gate
  * (quarter steps) and velocity (vel 0: the step is empty, "VEL -") */
 static void draw_bar_info(uint32_t cpu, uint32_t len, uint32_t swing, uint32_t edit_on, uint32_t gate, uint32_t vel)
