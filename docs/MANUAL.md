@@ -121,7 +121,7 @@ The rest of this manual goes through each part in detail.
 | **PRESETS** | the track's patch, 0-127 (not on the drums) |
 | **ALGO** | the track's level |
 | **K1** | tempo, 30-300 BPM |
-| **K2** | pattern 1-8: queued for the next bar while playing, immediate while stopped |
+| **K2** | pattern 0-9: queued for the next bar while playing, immediate while stopped. Patterns count from 0, as in a tracker; a project starts on pattern 0 |
 | **K3** | the selected track's length, 1-64 steps |
 | **K4** | swing, 50-75 % |
 | **MASTER** | volume |

@@ -8,7 +8,7 @@
 
 #define SEQ_TRACKS 5u
 #define SEQ_STEPS 64u
-#define SEQ_PATTERNS 8u
+#define SEQ_PATTERNS 10u                    /* numbered 0..9 on the screen (projects saved before had 8) */
 #define SEQ_NOTES 4u                         /* notes a step holds */
 #define SEQ_PPQN 96u                         /* ticks a quarter note */
 #define SEQ_STEP_TICKS 24u                   /* a step is a sixteenth */

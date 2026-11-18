@@ -421,10 +421,25 @@ static int slot_program(uint32_t i, const uint8_t *src, uint32_t n)
 static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static void wr32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 
-static int slot_used(uint32_t i)              /* a project is in slot i */
+/* a project saved before there were ten patterns: eight, then the same fields after them (the project is bytes only,
+ * so its layout is the same everywhere) */
+#define PRJ_OLD_PATTERNS 8u
+#define PRJ_TAIL (sizeof prj - SEQ_PATTERNS * sizeof(seq_pattern))   /* prog .. pad */
+#define PRJ_OLD_SIZE (PRJ_OLD_PATTERNS * sizeof(seq_pattern) + PRJ_TAIL)
+typedef char prj_fits_a_slot[SLOT_HDR + sizeof prj <= SLOT_SIZE ? 1 : -1];   /* ten patterns: 28 874 of 32 752 B */
+static int slot_used(uint32_t i)              /* a project is in slot i: today's, or one of eight patterns */
 {
     const uint8_t *p = slot_ptr(i);
-    return rd32(p) == SLOT_MAGIC && rd32(p + 4) == sizeof prj && crc32(p + SLOT_HDR, sizeof prj) == rd32(p + 8);
+    uint32_t n = rd32(p + 4);
+    return rd32(p) == SLOT_MAGIC && (n == sizeof prj || n == PRJ_OLD_SIZE) && crc32(p + SLOT_HDR, n) == rd32(p + 8);
+}
+static void project_read(uint32_t i)          /* (slot_used) into prj; eight patterns become 0..7, 8 and 9 empty */
+{
+    const uint8_t *p = slot_ptr(i) + SLOT_HDR;
+    if (rd32(slot_ptr(i) + 4) == sizeof prj) { memcpy(&prj, p, sizeof prj); return; }
+    seq_project_init(&prj);
+    memcpy(prj.pat, p, PRJ_OLD_PATTERNS * sizeof(seq_pattern));
+    memcpy((uint8_t *)&prj + SEQ_PATTERNS * sizeof(seq_pattern), p + PRJ_OLD_PATTERNS * sizeof(seq_pattern), PRJ_TAIL);
 }
 static int project_save(uint32_t i)
 {
@@ -441,7 +456,7 @@ static int project_load(uint32_t i)
 {
     if (!slot_used(i)) return -1;
     chip_off();
-    memcpy(&prj, slot_ptr(i) + SLOT_HDR, sizeof prj);
+    project_read(i);
     project_fix();
     project_apply();
     chip_run = 1;
@@ -739,9 +754,9 @@ static void menu_value(char *s, uint32_t i)
     case M_VOICES: catn(s, set.voices, 2); break;
     case M_VEL: catn(s, set.key_vel, 3); break;
     case M_SAVE: case M_LOAD: p = catn(s, m_slot + 1u, 1); cat(p, slot_used(m_slot) ? " USED" : " EMPTY"); break;
-    case M_COPY: catn(s, m_copy + 1u, 1); break;
+    case M_COPY: catn(s, m_copy, 1); break;
     case M_CLRTRK: s[0] = sel ? (char)('1' + sel) : 'D'; s[1] = 0; break;
-    case M_CLRPAT: catn(s, sq.pat + 1u, 1); break;
+    case M_CLRPAT: catn(s, sq.pat, 1); break;
     default: break;
     }
 }
@@ -779,9 +794,9 @@ static void draw_bar_frame(void)
 static void draw_bar_tempo(int32_t bpm) { cv_begin(50, 26, C_BLACK); cv_number(2, 2, bpm, 3); cv_blit(6, BAR_Y + 6u); }
 static void draw_bar_pat(uint32_t pat, uint32_t next)   /* the pattern; one queued shows small beside it */
 {
-    char s[2] = { (char)('1' + next), 0 };
+    char s[2] = { (char)('0' + next), 0 };   /* patterns 0..9 */
     cv_begin(24, 26, C_BLACK);
-    cv_number(next < SEQ_PATTERNS ? 1 : 5, 2, (int32_t)pat + 1, 1);
+    cv_number(next < SEQ_PATTERNS ? 1 : 5, 2, (int32_t)pat, 1);
     if (next < SEQ_PATTERNS) cv_tiny(17, 17, s, C_ACC);
     cv_blit(62, BAR_Y + 6u);
 }
@@ -973,7 +988,7 @@ static void app_main(void)
     if (set.slot > N_SLOTS) set.slot = 0;
     if (set.key_vel < 1u || set.key_vel > 127u) set.key_vel = 100;
     seq_project_init(&prj);
-    if (set.slot && slot_used(set.slot - 1u)) { memcpy(&prj, slot_ptr(set.slot - 1u) + SLOT_HDR, sizeof prj); project_fix(); }
+    if (set.slot && slot_used(set.slot - 1u)) { project_read(set.slot - 1u); project_fix(); }
     else set.slot = 0;
     m_slot = set.slot ? set.slot - 1u : 0u;
     project_apply();

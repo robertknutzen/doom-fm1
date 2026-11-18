@@ -73,6 +73,18 @@ echo "script_seq: $(grep -c ': ok$' build/host/seq.txt) checks passed (step entr
 HOST_SHOTS=1450 build/host/doomed build/host/mix tests/script_mixer.txt > build/host/mix.txt || {
   grep FAIL build/host/mix.txt >&2; echo "FAIL: tests/script_mixer.txt" >&2; exit 1; }
 echo "script_mixer: $(grep -c ': ok$' build/host/mix.txt) checks passed (levels, mutes, solos)"
+# a project saved with eight patterns (before there were ten): slot 2 made from script_seq's slot 1, cut to eight
+python3 - build/host/slots/slot1.dmp build/host/slots/slot2.dmp <<'PY'
+import struct, sys, zlib
+d = open(sys.argv[1], "rb").read()
+n = struct.unpack("<I", d[4:8])[0]
+pat = (n - 24) // 10                     # ten patterns and 24 bytes of settings after them
+old = d[16:16 + 8 * pat] + d[16 + 10 * pat:16 + n]
+open(sys.argv[2], "wb").write(d[:4] + struct.pack("<III", len(old), zlib.crc32(old), 1) + old)
+PY
+HOST_SLOTS=build/host/slots/slot build/host/doomed build/host/old tests/script_oldslot.txt > build/host/old.txt || {
+  grep FAIL build/host/old.txt >&2; echo "FAIL: tests/script_oldslot.txt" >&2; exit 1; }
+echo "script_oldslot: $(grep -c ': ok$' build/host/old.txt) checks passed (an eight-pattern project loads)"
 # the manual's Getting started (tests/script_start.txt): a beat and a riff entered, played, saved and loaded back.
 # tools/manual_shots.sh takes its screenshots from the same script
 rm -rf build/host/start && mkdir -p build/host/start

@@ -48,10 +48,10 @@ int main(void)
     seq_step *st;
     uint32_t i;
 
-    ok(sizeof(seq_step) == 9 && sizeof(seq_pattern) == 5 * 64 * 9 + 5 && sizeof(seq_project) == 8 * (5 * 64 * 9 + 5) + 24,
-       "the project is bytes only: 23104 of them");
+    ok(sizeof(seq_step) == 9 && sizeof(seq_pattern) == 5 * 64 * 9 + 5 && sizeof(seq_project) == 10 * (5 * 64 * 9 + 5) + 24,
+       "the project is bytes only: 28874 of them (ten patterns)");
     fresh();
-    ok(seq_bpm(&prj) == 120 && prj.swing == 50 && prj.pat[7].len[4] == 16 && prj.level[0] == 100, "a new project: 120 BPM, 16 steps, level 100");
+    ok(seq_bpm(&prj) == 120 && prj.swing == 50 && prj.pat[SEQ_PATTERNS - 1].len[4] == 16 && prj.level[0] == 100, "a new project: 120 BPM, 16 steps, level 100");
     seq_set_bpm(&prj, 1000); ok(seq_bpm(&prj) == 300, "tempo clamps at 300");
     seq_set_bpm(&prj, 1); ok(seq_bpm(&prj) == 30, "and at 30");
 
