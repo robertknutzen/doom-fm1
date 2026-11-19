@@ -29,6 +29,8 @@ The first version, forked from OPLBOX at cd008e1.
 - Takes: PLAY with REC armed counts in 1 or 2 bars on a wood block, or waits for the first note or MIDI Start
   (COUNT IN in the menu: OFF, 1 BAR, 2 BARS, WAIT). After one pass of the selected track, REC turns off and the
   pattern plays on. REC pressed while playing records as before, with no end.
+- USB audio (the FM-1 as a recording device on the computer) takes the mix before the MASTER knob, at full level:
+  the knob sets only the jack and the speaker. It used to follow the knob, so a quiet MASTER recorded near silence.
 - A queued pattern starts when the playing pattern's longest track ends, not at the next 16-step bar.
 - Ten project slots: the tenth at 0xD8000, past OPLBOX's nine.
 - Ten patterns a project, numbered 0-9 (one digit on the bar). Projects saved with eight load as patterns 0-7,

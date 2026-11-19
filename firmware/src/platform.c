@@ -253,9 +253,10 @@ void fm1_timer5_irq(void)
 }
 extern void isr_timer5(void);
 
-/* ---- the sound: ALNK0 I2S, two halves; the app renders, the MASTER knob scales, Q15 -> 24 bit (-6 dBFS ceiling).
- * USB audio gets the samples at full 24-bit scale (Q15 << 8: uac_tap takes 24 bit and keeps the top 16, so the
- * recording is the Q15 value, as before); the I2S then takes them a bit lower (>> 1, the -6 dBFS ceiling) */
+/* ---- the sound: ALNK0 I2S, two halves; the app renders, Q15 -> 24 bit. USB audio gets the samples before the
+ * MASTER knob, at full 24-bit scale (Q15 << 8: uac_tap takes 24 bit and keeps the top 16, so the recording is the
+ * Q15 value), so the knob sets only what the jack and speaker play; the I2S then takes them scaled by MASTER and a
+ * bit lower (>> 1, the -6 dBFS ceiling) */
 static int32_t abuf[2u * HALF_WORDS] __attribute__((aligned(4)));
 static volatile int32_t master_q12 = 2048;
 static void app_audio(int32_t *out, uint32_t n);
@@ -276,14 +277,18 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (bsp/chip/fm1_is
             o[i] = 0;
         uac_render_start();
         app_audio(o, HALF_FRAMES);
+        for (b = 0; b < HALF_FRAMES; b += 32u) {    /* the computer records the mix at full level, whatever MASTER is */
+            int32_t t[64];
+            for (i = 0; i < 64u; i++) {
+                int32_t v = o[2u * b + i];
+                t[i] = (v > 32767 ? 32767 : v < -32767 ? -32767 : v) * 256;
+            }
+            uac_tap(t, 32u);
+        }
         for (i = 0; i < HALF_WORDS; i++) {
             int32_t v = (o[i] * master_q12) >> 12;
-            o[i] = (v > 32767 ? 32767 : v < -32767 ? -32767 : v) * 256;
+            o[i] = (v > 32767 ? 32767 : v < -32767 ? -32767 : v) * 128;    /* * 256 >> 1: the -6 dBFS ceiling */
         }
-        for (b = 0; b < HALF_FRAMES; b += 32u)
-            uac_tap(o + 2u * b, 32u);           /* the computer records what the speaker plays */
-        for (i = 0; i < HALF_WORDS; i++)
-            o[i] >>= 1;                         /* exact: the low 8 bits are zero */
         fm1_audio_ack_half();
     }
     in_audio = 0;
