@@ -22,6 +22,7 @@ with saving and loading, the voice count and the mixer in use. The host simulato
 - **Sequencer.** 64 steps per track, each track with its own length, so tracks of different lengths drift against
   each other. A step holds up to four notes and a gate length. There are 10 patterns per project (0-9), swing, mutes, step
   entry and live recording, and takes counted in by a metronome or started by your first note or MIDI Start.
+  A song chains patterns, each row with its passes and its own track mutes.
   Ten projects fit in the flash slots.
 - **MIDI module.** MIDI comes in over USB and the TRS jack. Channel 10 plays the drums, and four channels in a row
   play tracks 2 to 5 (1-4 by default, or 5-8, 9-12 or 13-16). It takes note on/off, program change, CC 7, CC

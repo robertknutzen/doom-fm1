@@ -51,7 +51,7 @@ its notes. **K1** sets the tempo, **K4** the swing, and **HOME** goes back to st
 
 <img src="img/start-05-grid.png" width="240" alt="The grid: all five tracks, 16 steps"> <img src="img/start-06-mixer.png" width="240" alt="The mixer: five faders">
 
-- **The grid:** press **SEQ** for all five tracks at once, 16 steps per page. Press **SEQ** again to go back.
+- **The grid:** press **SEQ** for all five tracks at once, 16 steps per page. Press **SEQ** again for the song view, and a third time to go back.
 - **The mixer:** tap **LFO**. **K1**–**K4** set the levels of tracks 2–5 and **ALGO** the selected track's. The
   first five white keys mute tracks, the next five solo them. Tap **LFO** again to close it.
 
@@ -110,7 +110,7 @@ The rest of this manual goes through each part in detail.
 | **HOME** | back to step 1 (the EDIT cursor too) |
 | **REC** | arm recording: while the pattern plays, the keys and incoming MIDI land on the nearest step, held as long as you held them. Pressed while playing, it records until you press it again. See [Recording a take](#recording-a-take) for PLAY with REC armed |
 | **EDIT** | step entry on / off |
-| **SEQ** | the grid: all five tracks, 16 steps per page (the page follows the playhead or the cursor) |
+| **SEQ** | the grid: all five tracks, 16 steps per page (the page follows the playhead or the cursor). Again: the song view (see [Song mode](#song-mode)); a third time: back |
 | **FX** | the scope: nine oscilloscopes, one per voice of the first chip, labelled with the track and patch |
 | **GLO** | the menu |
 | **SAVE** | opens the menu at SAVE TO SLOT; press SAVE again to save |
@@ -122,7 +122,7 @@ The rest of this manual goes through each part in detail.
 | **PRESETS** | the track's patch, 0-127 (not on the drums) |
 | **ALGO** | the track's level |
 | **K1** | tempo, 30-300 BPM |
-| **K2** | pattern 0-9: queued while playing, it starts when the playing pattern's longest track ends (a 32-step track: after 32 steps); immediate while stopped. Patterns count from 0, as in a tracker; a project starts on pattern 0 |
+| **K2** | pattern 0-9: queued while playing, it starts when the playing pattern's longest track ends (a 32-step track: after 32 steps); immediate while stopped. Patterns count from 0, as in a tracker; a project starts on pattern 0. In SONG mode it switches back to PATTERN mode |
 | **K3** | the selected track's length, 1-64 steps |
 | **K4** | swing, 50-75 % |
 | **MASTER** | volume |
@@ -179,6 +179,35 @@ Arm **REC** while stopped, then press **PLAY**. What happens first is set by COU
 The take runs for one pass of the selected track's length. Then REC turns off and the pattern plays on, so you hear
 what you recorded. Press PLAY to stop at any time, including during the count-in. HOME restarts without ending the
 take's recording: it carries on as if REC had been pressed while playing. The click uses the drum track's level.
+
+## Song mode
+
+A song is a list of rows. Each row plays one pattern a number of times (its passes), with some tracks muted. Press
+**SEQ** twice to open the song view.
+
+| | |
+| --- | --- |
+| **SELECT** | the cursor row |
+| **K1** | the row's pattern, 0-9 |
+| **K2** | the row's passes, 1-64. A pass is the pattern's longest track, as for a pattern change |
+| **K3** | SONG or PATTERN mode (the view's top line says which) |
+| **K4** | LOOP (after the last row, the first again) or STOP (play stops after the last row) |
+| **F3 G3 A3 B3 C4** | mute or unmute tracks D 2 3 4 5 on the cursor row (their lights show the row's mutes). The other keys play as usual |
+| **ENV** | add a row after the cursor, a copy of it (in an empty song: the playing pattern, nothing muted) |
+| **SCL** | delete the cursor row |
+
+In **SONG mode**, PLAY in any view plays the song from the cursor row. The top line shows `SONG`, and while it
+plays, the row and the number of rows (`SONG 2/5`). The playing row is marked `>` with its pass (`1/2`). The song
+keeps playing when you change views, and you can edit rows while it plays.
+
+- **Mutes add up.** A track is silent if the row mutes it or you muted it yourself (ARP, LFO + keys, the mixer), so
+  you can mute more on the fly. A row can't unmute a track you muted.
+- **Leaving the song:** K3 in the song view, or **K2** in any other view, switches back to PATTERN mode. The
+  pattern that is playing plays on, without the row's mutes.
+- **HOME** restarts the song from the row it started on. MIDI Start does too, with the clock EXTERNAL.
+- **REC** in a song records into the pattern that is playing, so a take still counts in or waits as set.
+- SONG mode survives power-off. The song is saved with the project. Projects saved before there were songs load
+  with an empty one.
 
 ## The menu (GLO)
 

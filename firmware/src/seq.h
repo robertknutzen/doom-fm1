@@ -17,6 +17,7 @@
 #define SEQ_HELD 24u                         /* notes the player holds at once: more end the oldest early */
 #define SEQ_REC_HELD 8u                      /* keys held while recording whose length is being measured */
 #define SEQ_NO_PATTERN 0xFFu
+#define SEQ_SONG_ROWS 64u                   /* a song's rows */
 
 typedef struct {
     uint8_t note[SEQ_NOTES];                 /* MIDI notes (the drum track: keys 35..81); 0: none */
@@ -39,6 +40,10 @@ typedef struct {
     uint8_t bpm[2];                          /* 30..300, low byte first */
     uint8_t swing;                           /* 50..75 %: where the second sixteenth of each pair falls */
     uint8_t pad;
+    /* the song (projects saved before it end at pad: theirs is empty) */
+    uint8_t song_n;                          /* rows in use, 0..64 */
+    uint8_t song_loop;                       /* 1: after the last row, the first again; 0: stop */
+    uint8_t song[SEQ_SONG_ROWS][3];          /* a row: pattern 0..9, passes 1..64, mute mask (bit t: track t) */
 } seq_project;
 
 typedef void (*seq_on_fn)(void *ctx, uint32_t track, uint32_t note, uint32_t vel);
@@ -55,6 +60,9 @@ typedef struct {
     volatile uint8_t take_done;              /* set when a take ended (rec cleared); the app clears it */
     uint8_t click[2];                        /* the count-in's notes on track 0: the bar's first beat, the others */
     uint32_t cue_left;
+    uint8_t song_on;                         /* song mode: patterns chain by the project's song rows */
+    uint8_t song_from, song_row, song_pass;  /* the row play starts from; the row playing, and its pass */
+    uint8_t song_mute;                       /* the row's mutes, on top of the project's */
     uint8_t solo;                            /* bit t: track t soloed; with any set, only soloed tracks start notes */
     uint8_t pat, next_pat;                   /* the pattern playing; the one queued for the next bar, or SEQ_NO_PATTERN */
     uint32_t tick;                           /* ticks since the pattern started */
@@ -73,7 +81,10 @@ void seq_start(seq *s);                      /* from the top; the first step sou
 void seq_continue(seq *s);                   /* from where it stopped */
 void seq_stop(seq *s);                       /* and the notes it holds end */
 void seq_tick(seq *s);                       /* one tick of the clock, 96 a quarter note; nothing while stopped */
-void seq_queue(seq *s, uint32_t pat);        /* that pattern when the longest track ends; at once while stopped */
+void seq_queue(seq *s, uint32_t pat);        /* that pattern when the longest track ends; at once while stopped.
+                                              * It leaves song mode */
+/* song mode on / off, from that row. Playing, turned on: that row from the pattern's end; off: the row's mutes go */
+void seq_song(seq *s, uint32_t on, uint32_t row);
 /* a take (stopped): bars 1, 2 count in that many bars of clicks, SEQ_CUE_WAIT waits for the first recorded note
  * (or seq_start), 0 starts at once; take: steps after which rec ends and play goes on (0: none) */
 #define SEQ_CUE_WAIT 0xFFu

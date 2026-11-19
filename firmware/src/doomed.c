@@ -13,7 +13,8 @@
  *                  with REC armed is a take: COUNT IN (the menu) counts 1 or 2 bars in, or waits for a note or MIDI
  *                  Start; after one pass of the selected track REC goes off and the pattern plays on
  *   EDIT           step entry: the keys put notes on the cursor's step (again: take them off), then it moves on
- *   SEQ            the grid: all five tracks, 16 steps a page       FX   nine oscilloscopes, one a voice
+ *   SEQ            the grid: all five tracks, 16 steps a page; again: the song (its rows, SONG / PATTERN mode)
+ *   FX             nine oscilloscopes, one a voice
  *   GLO            the menu: MIDI channels, clock, count-in, second voices, key velocity, save, load, copy, clear
  *   SAVE           the menu's SAVE line; SAVE again writes the project to the slot shown
  *   ARP            mute / unmute the selected track; LFO held: the keys F3 G3 A3 B3 C4 mute tracks D 2 3 4 5
@@ -58,12 +59,16 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
 #endif
 #include "oplvoice.c"                         /* notes -> OPL2 registers, as Doom's sound library wrote them (GPL-2+) */
 #include "seq.c"                              /* the step sequencer */
+#include <stddef.h>                           /* offsetof */
 
 #define N_TRACKS SEQ_TRACKS
 static seq_project prj __attribute__((section(".pool")));   /* the project being played and edited (23 KB) */
 static struct { uint8_t ver, midi_block, clock_ext, single, slot, key_vel, voices, count_in; } set = { 1, 0, 0, 0, 0, 100, 9, 0 };
 /* voices: 9, 12, 15 or 18 (a byte that was padding: settings from before it read 0, which is 9). count_in: REC's
- * take, 0 at once, 1 or 2 bars of clicks, 3 waiting for a note or MIDI Start (the last padding byte) */
+ * take, 0 at once, 1 or 2 bars of clicks, 3 waiting for a note or MIDI Start (the last padding byte); its bit 7 is
+ * SONG mode (PLAY plays the song) */
+#define COUNT_IN() (set.count_in & 3u)
+#define SONG_MODE() ((uint32_t)set.count_in >> 7)
 
 static volatile uint32_t chip_run;            /* 1: the ISR generates sound (main writes, ISR reads) */
 static volatile uint32_t audio_us;            /* the last ISR's render time, for the screen */
@@ -219,7 +224,7 @@ static void midi_in(void)                     /* (ISR) everything that has come 
 }
 
 /* ---- main loop -> ISR */
-enum { EV_ON = 1, EV_OFF, EV_PROG, EV_VOL, EV_ALLOFF, EV_PLAY, EV_STOP, EV_PAT, EV_REC, EV_SINGLE };
+enum { EV_ON = 1, EV_OFF, EV_PROG, EV_VOL, EV_ALLOFF, EV_PLAY, EV_STOP, EV_PAT, EV_REC, EV_SINGLE, EV_SONG, EV_SONGMUTE };
 #define EQ_N 64u
 static volatile uint32_t eq[EQ_N];
 static volatile uint32_t eq_w, eq_r;
@@ -244,6 +249,8 @@ static void ev_run(uint32_t e)                /* (ISR) */
     case EV_STOP: transport(0); break;
     case EV_PAT: seq_queue(&sq, a); break;
     case EV_REC: sq.rec = (uint8_t)a; break;
+    case EV_SONG: seq_song(&sq, a, b); break;
+    case EV_SONGMUTE: if (sq.song_on && sq.song_row == b) sq.song_mute = (uint8_t)a; break;   /* the row playing edited */
     case EV_SINGLE: eng.single = (uint8_t)a; break;
     default: break;
     }
@@ -352,6 +359,14 @@ static void project_fix(void)                 /* a project from flash: every fie
     }
     seq_set_bpm(&prj, seq_bpm(&prj));
     if (prj.swing < 50u || prj.swing > 75u) prj.swing = 50;
+    if (prj.song_n > SEQ_SONG_ROWS) prj.song_n = 0;
+    prj.song_loop &= 1u;
+    for (k = 0; k < SEQ_SONG_ROWS; k++) {
+        uint8_t *r = prj.song[k];
+        if (r[0] >= SEQ_PATTERNS) r[0] = 0;
+        if (r[1] < 1u || r[1] > 64u) r[1] = 1;
+        r[2] &= 0x1Fu;
+    }
 }
 
 static void engine_init(void)                 /* (ISR off) the chips and the voice engine from scratch */
@@ -376,6 +391,7 @@ static void project_apply(void)               /* (ISR off) the chip and the engi
     seq_init(&sq, &prj, sq_on, sq_off, 0);
     sq.rec = (uint8_t)rec_arm;
     sq.click[0] = CLICK_HI; sq.click[1] = CLICK_LO;
+    seq_song(&sq, SONG_MODE(), 0);
     eq_r = eq_w;
     nat_rd = nat_n = 0; rs_phase = 0; s_prev = s_cur = 0;
     tick_acc = 0; ext_left = 0; spt_bpm = 0;
@@ -439,23 +455,26 @@ static int slot_program(uint32_t i, const uint8_t *src, uint32_t n)
 static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static void wr32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 
-/* a project saved before there were ten patterns: eight, then the same fields after them (the project is bytes only,
- * so its layout is the same everywhere) */
+/* projects saved before: with no song (ten patterns, up to pad), and before there were ten patterns (eight, then the
+ * same fields after them). The project is bytes only, so its layout is the same everywhere */
 #define PRJ_OLD_PATTERNS 8u
-#define PRJ_TAIL (sizeof prj - SEQ_PATTERNS * sizeof(seq_pattern))   /* prog .. pad */
+#define PRJ_TEN_SIZE offsetof(seq_project, song_n)                       /* .. pad: no song */
+#define PRJ_TAIL (PRJ_TEN_SIZE - SEQ_PATTERNS * sizeof(seq_pattern))       /* prog .. pad */
 #define PRJ_OLD_SIZE (PRJ_OLD_PATTERNS * sizeof(seq_pattern) + PRJ_TAIL)
-typedef char prj_fits_a_slot[SLOT_HDR + sizeof prj <= SLOT_SIZE ? 1 : -1];   /* ten patterns: 28 874 of 32 752 B */
-static int slot_used(uint32_t i)              /* a project is in slot i: today's, or one of eight patterns */
+typedef char prj_fits_a_slot[SLOT_HDR + sizeof prj <= SLOT_SIZE ? 1 : -1];   /* with the song: 29 068 of 32 752 B */
+static int slot_used(uint32_t i)              /* a project is in slot i: today's, one with no song, one of eight patterns */
 {
     const uint8_t *p = slot_ptr(i);
     uint32_t n = rd32(p + 4);
-    return rd32(p) == SLOT_MAGIC && (n == sizeof prj || n == PRJ_OLD_SIZE) && crc32(p + SLOT_HDR, n) == rd32(p + 8);
+    return rd32(p) == SLOT_MAGIC && (n == sizeof prj || n == PRJ_TEN_SIZE || n == PRJ_OLD_SIZE) && crc32(p + SLOT_HDR, n) == rd32(p + 8);
 }
-static void project_read(uint32_t i)          /* (slot_used) into prj; eight patterns become 0..7, 8 and 9 empty */
+static void project_read(uint32_t i)          /* (slot_used) into prj; no song: an empty one; eight patterns: 8, 9 empty */
 {
     const uint8_t *p = slot_ptr(i) + SLOT_HDR;
-    if (rd32(slot_ptr(i) + 4) == sizeof prj) { memcpy(&prj, p, sizeof prj); return; }
+    uint32_t n = rd32(slot_ptr(i) + 4);
+    if (n == sizeof prj) { memcpy(&prj, p, sizeof prj); return; }
     seq_project_init(&prj);
+    if (n == PRJ_TEN_SIZE) { memcpy(&prj, p, PRJ_TEN_SIZE); return; }
     memcpy(prj.pat, p, PRJ_OLD_PATTERNS * sizeof(seq_pattern));
     memcpy((uint8_t *)&prj + SEQ_PATTERNS * sizeof(seq_pattern), p + PRJ_OLD_PATTERNS * sizeof(seq_pattern), PRJ_TAIL);
 }
@@ -583,7 +602,7 @@ static void batt_poll(void)                   /* one reading; the icon again whe
 }
 
 /* ---- what the main loop keeps */
-enum { V_MAIN, V_GRID, V_SCOPE, V_MENU, V_MIXER };
+enum { V_MAIN, V_GRID, V_SCOPE, V_MENU, V_MIXER, V_SONG };
 static uint32_t view, sel, cur, edit;         /* the screen; the selected track; EDIT's cursor step; EDIT on */
 static uint32_t last_drum = 36;               /* the drum key played last: the drum row names it */
 static const char *msg;                       /* a message in the top line, until msg_until */
@@ -615,6 +634,10 @@ static void draw_header(void)
         x = cv_text(4, 1, &FONT_S, APP_NAME, C_RED);
         s[0] = 'S'; if (set.slot) catu(s + 1, set.slot); else { s[1] = '-'; s[2] = 0; }
         x = cv_text(x + 10, 1, &FONT_S, s, C_MUTE);
+        if (SONG_MODE()) {                    /* SONG, and playing one its row of the rows: SONG 3/8 */
+            x = cv_text(x + 10, 1, &FONT_S, "SONG", C_ACC);
+            if (sq.playing && sq.song_on) { char *e = catu(s, sq.song_row + 1u); *e++ = '/'; catu(e, prj.song_n); x = cv_text(x + 6, 1, &FONT_S, s, C_ACC); }
+        }
         if (set.clock_ext) x = cv_text(x + 10, 1, &FONT_S, "EXT", C_ACC);
         if (rec_arm) x = cv_text(x + 10, 1, &FONT_S, "REC", C_RED);
         if (sq.cue == 2u) x = cv_text(x + 10, 1, &FONT_S, "WAIT", C_ACC);
@@ -775,7 +798,7 @@ static void menu_value(char *s, uint32_t i)
     switch (i) {
     case M_BLOCK: cat(s, BLOCK[set.midi_block & 3u]); break;
     case M_CLOCK: cat(s, set.clock_ext ? "EXTERNAL" : "INTERNAL"); break;
-    case M_COUNT: { static const char *const COUNT[4] = { "OFF", "1 BAR", "2 BARS", "WAIT" }; cat(s, COUNT[set.count_in & 3u]); break; }
+    case M_COUNT: { static const char *const COUNT[4] = { "OFF", "1 BAR", "2 BARS", "WAIT" }; cat(s, COUNT[COUNT_IN()]); break; }
     case M_SINGLE: cat(s, set.single ? "OFF" : "ON"); break;
     case M_VOICES: catn(s, set.voices, 2); break;
     case M_VEL: catn(s, set.key_vel, 3); break;
@@ -796,6 +819,46 @@ static void draw_menu_row(uint32_t i, uint32_t row)
     else menu_value(s, i);
     cv_text(234 - text_w(&FONT_S, s), 0, &FONT_S, s, on ? C_ACC : C_MUTE);
     cv_blit(0, VIEW_Y + 2u + 15u * row);
+}
+
+/* ---- the song (SEQ twice): a title line, then the rows, 15 px each, scrolled to keep the cursor in view. A row: its
+ * number, its pattern, its passes, the five tracks (a muted one dark and struck through); the row playing marked,
+ * with its pass. */
+#define SONG_ROWS_SHOWN 9u
+static uint32_t song_cur, song_top;                 /* the song's cursor row; the first row shown */
+static void draw_song_title(void)
+{
+    char s[24], *p;
+    cv_begin(240, 15, C_BLACK);
+    cv_text(6, 0, &FONT_S, SONG_MODE() ? "SONG MODE" : "PATTERN MODE", SONG_MODE() ? C_ACC : C_MUTE);
+    p = catu(s, prj.song_n); p = cat(p, prj.song_n == 1u ? " ROW " : " ROWS "); cat(p, prj.song_loop ? "LOOP" : "STOP");
+    cv_text(234 - text_w(&FONT_S, s), 0, &FONT_S, s, C_LABEL);
+    cv_blit(0, VIEW_Y + 2u);
+}
+static void draw_song_row(uint32_t i, uint32_t row)   /* song row i (i == song_n: the line that says how to add) */
+{
+    char s[12], *p;
+    uint32_t on = i == song_cur, t, playing = sq.playing && sq.song_on && sq.song_row == i;
+    cv_begin(240, 15, on ? C_SELBG : C_BLACK);
+    if (i < prj.song_n) {
+        const uint8_t *r = prj.song[i];
+        if (playing) cv_text(1, 0, &FONT_S, ">", C_WHITE);
+        catn(s, i + 1u, 2);
+        cv_text(10, 0, &FONT_S, s, on ? C_TXT : C_MUTE);
+        p = cat(s, "PAT "); catu(p, r[0]);
+        cv_text(36, 0, &FONT_S, s, on ? C_ACC : C_TXT);
+        p = cat(s, "x"); catu(p, r[1]);
+        cv_text(92, 0, &FONT_S, s, on ? C_ACC : C_TXT);
+        if (playing) { p = catu(s, sq.song_pass == 0xFFu ? 1u : sq.song_pass + 1u); *p++ = '/'; catu(p, r[1]); cv_tiny(124, 4, s, C_LABEL); }
+        for (t = 0; t < N_TRACKS; t++) {      /* D 2 3 4 5 */
+            int32_t x = 160 + 15 * (int32_t)t, muted = (r[2] >> t) & 1u;
+            s[0] = t ? (char)('1' + t) : 'D'; s[1] = 0;
+            cv_text(x, 0, &FONT_S, s, muted ? C_MUTE : TRK_COL[t]);
+            if (muted) cv_rect(x - 1, 7, 10, 1, C_RED);
+        }
+    } else if (i == prj.song_n)
+        cv_text(10, 0, &FONT_S, prj.song_n ? "+ ENV ADDS A ROW" : "EMPTY: ENV ADDS A ROW", on ? C_TXT : C_MUTE);
+    cv_blit(0, VIEW_Y + 17u + 15u * row);
 }
 
 /* ---- the status bar: TEMPO, PAT, the face, VOICES, STEP. The face follows the voice load and nods on the beat. */
@@ -947,11 +1010,12 @@ static void leds(uint32_t lfo)
     for (i = 0; i < sizeof want; i++) want[i] = 0;
     want[BTN_PLAY] = sq.cue == 1u ? sq.cue_left % SEQ_PPQN >= 3u * SEQ_PPQN / 4u :   /* counting in: a flash a beat */
                      sq.cue == 2u ? (fm1_ms >> 8) & 1u : sq.playing;                  /* waiting: a blink */ want[BTN_REC] = (uint8_t)rec_arm; want[BTN_EDIT] = (uint8_t)edit;
-    want[BTN_SEQ] = view == V_GRID; want[BTN_FX] = view == V_SCOPE; want[BTN_GLO] = view == V_MENU;
+    want[BTN_SEQ] = view == V_GRID || view == V_SONG; want[BTN_FX] = view == V_SCOPE; want[BTN_GLO] = view == V_MENU;
     want[BTN_LFO] = view == V_MIXER;
     want[BTN_ARP] = prj.mute[sel];
     if (view == V_MIXER) { for (i = 0; i < N_TRACKS; i++) { want[14u + WHITE10[i]] = prj.mute[i]; want[14u + WHITE10[5u + i]] = (sq.solo >> i) & 1u; } }
     else if (lfo) { for (i = 0; i < N_TRACKS; i++) want[14u + WHITE5[i]] = prj.mute[i]; }
+    else if (view == V_SONG) { if (song_cur < prj.song_n) for (i = 0; i < N_TRACKS; i++) want[14u + WHITE5[i]] = (prj.song[song_cur][2] >> i) & 1u; }
     else if (edit) {
         const seq_step *st = &pat_now()->step[sel][cur];
         for (i = 0; i < 27u; i++) want[14u + i] = (uint8_t)seq_step_has(st, key_note(sel, i));
@@ -966,7 +1030,9 @@ static void leds(uint32_t lfo)
  * A 2: C: 0 playing, 1 pattern, 2 tempo, 3 swing, 4 voices held, 5 REC, 6 view, 7 EDIT, 8 cursor, 9 MIDI block,
  * 10 external clock, 11 the slot, 12 the pattern queued (255 none), 13 notes cut, 14 selected track, 15 second
  * voices off, 16 key velocity, 17 the solo mask, 18 the voice count, 19 the cue (1 counting in, 2 waiting), 20 REC
- * armed, 21 COUNT IN. A 3: slot B holds a project. */
+ * armed, 21 COUNT IN, 22 the song playing (song mode in the player), 23 its row, 24 the row's pass, 25 the song's rows,
+ * 26 LOOP, 27 SONG mode, 28 the song's cursor. A 3: slot B holds a project. A 5: song row B, pattern | passes << 8 |
+ * mutes << 16. */
 static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
 {
     if (a == 0u && b < N_TRACKS && c < SEQ_STEPS) {
@@ -978,12 +1044,14 @@ static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
         return c < 7u ? v[c] : 0u;
     }
     if (a == 2u) {
-        const uint32_t v[22] = { sq.playing, sq.pat, seq_bpm(&prj), prj.swing, oplv_used(&eng), sq.rec, view, edit, cur, set.midi_block,
+        const uint32_t v[29] = { sq.playing, sq.pat, seq_bpm(&prj), prj.swing, oplv_used(&eng), sq.rec, view, edit, cur, set.midi_block,
                                  set.clock_ext, set.slot, sq.next_pat, eng.stolen, sel, set.single, set.key_vel, sq.solo, eng.limit,
-                                 sq.cue, rec_arm, set.count_in };
-        return c < 22u ? v[c] : 0u;
+                                 sq.cue, rec_arm, COUNT_IN(), sq.song_on, sq.song_row, sq.song_pass, prj.song_n, prj.song_loop,
+                                 SONG_MODE(), song_cur };
+        return c < 29u ? v[c] : 0u;
     }
     if (a == 3u && b < N_SLOTS) return (uint32_t)slot_used(b);
+    if (a == 5u && b < SEQ_SONG_ROWS) return prj.song[b][0] | (uint32_t)prj.song[b][1] << 8 | (uint32_t)prj.song[b][2] << 16;
     return 0;
 }
 #endif
@@ -1011,7 +1079,7 @@ static void app_main(void)
     if (set.voices < 9u || set.voices > OPLV_VOICES || set.voices % 3u) set.voices = 9;
     if (set.slot > N_SLOTS) set.slot = 0;
     if (set.key_vel < 1u || set.key_vel > 127u) set.key_vel = 100;
-    if (set.count_in > 3u) set.count_in = 0;
+    set.count_in &= 0x83u;
     seq_project_init(&prj);
     if (set.slot && slot_used(set.slot - 1u)) { project_read(set.slot - 1u); project_fix(); }
     else set.slot = 0;
@@ -1036,7 +1104,7 @@ static void app_main(void)
         if (msg && (int32_t)(msg_until - fm1_ms) <= 0 && !overload) msg = 0;
 
         /* ---- the views and the modes */
-        if (b & (1u << BTN_SEQ)) { view = view == V_GRID ? V_MAIN : V_GRID; redraw = 1; }
+        if (b & (1u << BTN_SEQ)) { view = view == V_GRID ? V_SONG : view == V_SONG ? V_MAIN : V_GRID; redraw = 1; }   /* grid, song, back */
         if (b & (1u << BTN_FX)) { view = view == V_SCOPE ? V_MAIN : V_SCOPE; redraw = 1; }
         if (b & (1u << BTN_GLO)) { view = view == V_MENU ? V_MAIN : V_MENU; m_armed = 0; redraw = 1; }
         /* LFO: tapped, the mixer on / off; held while keys are pressed, those keys mute tracks (below). The press
@@ -1064,8 +1132,12 @@ static void app_main(void)
                 for (t = 0; t < N_TRACKS; t++) oplv_all_off(&eng, t);
                 overload = 0; msg = 0; chip_run = 1;
             } else if (sq.playing || sq.cue) ev_post(EV_STOP, 0, 0, 0);
-            else if (rec_arm) ev_post(EV_PLAY, 0, set.count_in, len_of(sel));   /* a take: one pass of this track */
-            else ev_post(EV_PLAY, 0, 0, 0);
+            else {
+                ev_post(EV_SONG, 0, SONG_MODE(), song_cur);   /* SONG mode: the song, from the song's cursor row */
+                if (SONG_MODE() && !prj.song_n) say("SONG IS EMPTY");
+                if (rec_arm) ev_post(EV_PLAY, 0, COUNT_IN(), len_of(sel));   /* a take: one pass of this track */
+                else ev_post(EV_PLAY, 0, 0, 0);
+            }
         }
         if (b & (1u << BTN_HOME)) { cur = 0; if (sq.playing) ev_post(EV_PLAY, 0, 0, 0); }
         if (sq.take_done) { sq.take_done = 0; rec_arm = 0; }   /* a take ended: REC off, the pattern plays on */
@@ -1083,7 +1155,7 @@ static void app_main(void)
                 switch (m_sel) {
                 case M_BLOCK: set.midi_block = (uint8_t)clampi(set.midi_block + k1, 0, 3); set_dirty = 1; break;
                 case M_CLOCK: set.clock_ext = k1 > 0; set_dirty = 1; break;
-                case M_COUNT: set.count_in = (uint8_t)clampi(set.count_in + k1, 0, 3); set_dirty = 1; break;
+                case M_COUNT: set.count_in = (uint8_t)((set.count_in & 0x80u) | (uint32_t)clampi((int32_t)COUNT_IN() + k1, 0, 3)); set_dirty = 1; break;
                 case M_SINGLE: set.single = k1 < 0; ev_post(EV_SINGLE, 0, set.single, 0); set_dirty = 1; break;
                 case M_VOICES: {                  /* the engine again with the new count: sounding notes stop, the
                                                    * sequencer plays on */
@@ -1129,6 +1201,7 @@ static void app_main(void)
                 }
             }
         } else {
+            if (spin && view == V_SONG) { song_cur = (uint32_t)clampi((int32_t)song_cur + spin, 0, (int32_t)prj.song_n); spin = 0; }
             if (spin) { sel = (uint32_t)wrap((int32_t)sel + spin, N_TRACKS); if (cur >= len_of(sel)) cur = 0; entered = 0; }
             if (pre && sel) { prj.prog[sel] = (uint8_t)wrap(prj.prog[sel] + pre, 128); ev_post(EV_PROG, sel, prj.prog[sel], 0); }
             if (alg) { prj.level[sel] = (uint8_t)clampi(prj.level[sel] + 4 * alg, 0, 127); ev_post(EV_VOL, sel, prj.level[sel], 0); }
@@ -1136,8 +1209,30 @@ static void app_main(void)
                 const int32_t kk[4] = { k1, k2, k3, k4 };
                 for (t = 0; t < 4u; t++)
                     if (kk[t]) { prj.level[t + 1u] = (uint8_t)clampi(prj.level[t + 1u] + 4 * kk[t], 0, 127); ev_post(EV_VOL, t + 1u, prj.level[t + 1u], 0); }
+            } else if (view == V_SONG) {      /* K1 the row's pattern, K2 its passes, K3 SONG / PATTERN, K4 LOOP / STOP;
+                                               * ENV adds a row after the cursor (a copy), SCL deletes it */
+                uint8_t *r = song_cur < prj.song_n ? prj.song[song_cur] : 0;
+                if (r && k1) r[0] = (uint8_t)clampi(r[0] + k1, 0, SEQ_PATTERNS - 1);
+                if (r && k2) r[1] = (uint8_t)clampi(r[1] + k2, 1, 64);
+                if (k3 && (k3 > 0) != SONG_MODE()) {
+                    set.count_in ^= 0x80u; set_dirty = 1; t_change = fm1_ms;
+                    ev_post(EV_SONG, 0, SONG_MODE(), song_cur < prj.song_n ? song_cur : 0u);
+                }
+                if (k4) prj.song_loop = k4 > 0;
+                if ((b & (1u << BTN_ENV)) && prj.song_n < SEQ_SONG_ROWS) {
+                    uint32_t at = song_cur < prj.song_n ? song_cur + 1u : prj.song_n, j;
+                    for (j = prj.song_n; j > at; j--) { prj.song[j][0] = prj.song[j - 1u][0]; prj.song[j][1] = prj.song[j - 1u][1]; prj.song[j][2] = prj.song[j - 1u][2]; }
+                    if (r) { prj.song[at][0] = r[0]; prj.song[at][1] = r[1]; prj.song[at][2] = r[2]; }
+                    else { prj.song[at][0] = sq.pat; prj.song[at][1] = 1; prj.song[at][2] = 0; }
+                    prj.song_n++; song_cur = at;
+                }
+                if ((b & (1u << BTN_SEL)) && r) {
+                    uint32_t j;
+                    for (j = song_cur; j + 1u < prj.song_n; j++) { prj.song[j][0] = prj.song[j + 1u][0]; prj.song[j][1] = prj.song[j + 1u][1]; prj.song[j][2] = prj.song[j + 1u][2]; }
+                    prj.song_n--;
+                }
             } else if (k3) { pat_now()->len[sel] = (uint8_t)clampi((int32_t)len_of(sel) + k3, 1, SEQ_STEPS); if (cur >= len_of(sel)) cur = len_of(sel) - 1u; }
-            if (view == V_MIXER) { }
+            if (view == V_MIXER || view == V_SONG) { }
             else if (edit) {
                 seq_step *st = &pat_now()->step[sel][cur];
                 if (k1) { cur = (uint32_t)wrap((int32_t)cur + k1, (int32_t)len_of(sel)); entered = 0; }
@@ -1147,7 +1242,10 @@ static void app_main(void)
                 if (b & (1u << BTN_ENV)) { cur = (cur + 1u) % len_of(sel); entered = 0; }
             } else {
                 if (k1 && !set.clock_ext) seq_set_bpm(&prj, (uint32_t)clampi((int32_t)seq_bpm(&prj) + k1, 30, 300));
-                if (k2) { pat_want = (uint32_t)wrap((int32_t)pat_want + k2, SEQ_PATTERNS); ev_post(EV_PAT, 0, pat_want, 0); }
+                if (k2) {                     /* (it leaves SONG mode) */
+                    pat_want = (uint32_t)wrap((int32_t)pat_want + k2, SEQ_PATTERNS); ev_post(EV_PAT, 0, pat_want, 0);
+                    if (SONG_MODE()) { set.count_in &= 0x7Fu; set_dirty = 1; t_change = fm1_ms; }
+                }
                 if (k4) prj.swing = (uint8_t)clampi(prj.swing + k4, 50, 75);
             }
         }
@@ -1167,11 +1265,16 @@ static void app_main(void)
                 for (t = 0; t < N_TRACKS; t++) if (WHITE5[t] == k) prj.mute[t] ^= 1u;
                 continue;
             }
+            if (view == V_SONG && song_cur < prj.song_n) {   /* F3 G3 A3 B3 C4: the row's mutes of D 2 3 4 5 */
+                static const uint8_t WHITE5[N_TRACKS] = { 0, 2, 4, 6, 7 };
+                for (t = 0; t < N_TRACKS; t++) if (WHITE5[t] == k) break;
+                if (t < N_TRACKS) { prj.song[song_cur][2] ^= (uint8_t)(1u << t); ev_post(EV_SONGMUTE, 0, prj.song[song_cur][2], song_cur); continue; }
+            }
             if ((i = key_note(sel, k)) != 0) {
                 key_on[k] = (uint8_t)i; key_trk[k] = (uint8_t)sel;
                 ev_post(EV_ON, sel, i, set.key_vel);
                 if (!sel) last_drum = i;
-                if (edit && view != V_MENU && !(rec_arm && (sq.playing || sq.cue))) {
+                if (edit && view != V_MENU && view != V_SONG && !(rec_arm && (sq.playing || sq.cue))) {
                     seq_step *st = &pat_now()->step[sel][cur];
                     if (!seq_step_count(st) && !st->gate) st->gate = (uint8_t)entry_gate;   /* a fresh step: the gate set last */
                     if (seq_step_has(st, i)) seq_step_remove(st, i); else seq_step_add(st, i, set.key_vel);
@@ -1198,7 +1301,8 @@ static void app_main(void)
         }
 #define SHOW(slot, value, draw) do { uint32_t v_ = (value); if (shown[slot] != v_) { shown[slot] = v_; draw; } } while (0)
         SHOW(S_HEAD, (uint32_t)(uintptr_t)msg ^ set.slot << 1 ^ (uint32_t)set.clock_ext << 5 ^ rec_arm << 6 ^ edit << 7 ^ overload << 8 ^
-             (uint32_t)sq.cue << 9 ^ (sq.cue_left + SEQ_PPQN - 1u) / SEQ_PPQN << 11, draw_header());
+             (uint32_t)sq.cue << 9 ^ (sq.cue_left + SEQ_PPQN - 1u) / SEQ_PPQN << 11 ^ SONG_MODE() << 15 ^
+             (uint32_t)(sq.playing && sq.song_on) << 16 ^ (uint32_t)sq.song_row << 17 ^ (uint32_t)prj.song_n << 24, draw_header());
         if (pat_want != sq.pat && sq.next_pat == SEQ_NO_PATTERN) pat_want = sq.pat;   /* (the queued one has started) */
         if (view == V_MAIN) {
             uint32_t h = sel * 131u + sq.pat * 7u + len_of(sel) * 1009u + (edit ? cur + 1u : 0u) * 8191u + (sq.playing ? sq.pos[sel] + 1u : 0u) * 127u + prj.mute[sel];
@@ -1222,6 +1326,18 @@ static void app_main(void)
                  draw_grid_info(page));
         } else if (view == V_SCOPE) {
             if (fm1_ms - t_scope >= 66u) { t_scope = fm1_ms; draw_scope(); }
+        } else if (view == V_SONG) {
+            uint32_t playing_row = sq.playing && sq.song_on ? sq.song_row + 1u : 0u;
+            if (song_cur > prj.song_n) song_cur = prj.song_n;
+            if (song_cur < song_top) song_top = song_cur;
+            if (song_cur >= song_top + SONG_ROWS_SHOWN) song_top = song_cur + 1u - SONG_ROWS_SHOWN;
+            SHOW(S_MENU, SONG_MODE() | (uint32_t)prj.song_loop << 1 | (uint32_t)prj.song_n << 2, draw_song_title());
+            for (k = 0; k < SONG_ROWS_SHOWN; k++) {
+                uint32_t ii = song_top + k, h = ii << 1 | (ii == song_cur) | (ii <= prj.song_n) << 8 | (ii == prj.song_n) << 9 | (prj.song_n != 0) << 10;
+                if (ii < prj.song_n) h ^= (uint32_t)prj.song[ii][0] << 11 ^ (uint32_t)prj.song[ii][1] << 15 ^ (uint32_t)prj.song[ii][2] << 22 ^
+                                         (playing_row == ii + 1u ? 1u << 27 ^ (uint32_t)sq.song_pass << 20 : 0u);
+                SHOW(S_MENU + 1u + k, h, draw_song_row(ii, k));
+            }
         } else if (view == V_MIXER) {
             for (t = 0; t < N_TRACKS; t++) {
                 uint32_t vo = track_voices(t), lamp = trk_hit[t] && fm1_ms - trk_hit[t] < 120u;

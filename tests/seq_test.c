@@ -48,8 +48,8 @@ int main(void)
     seq_step *st;
     uint32_t i;
 
-    ok(sizeof(seq_step) == 9 && sizeof(seq_pattern) == 5 * 64 * 9 + 5 && sizeof(seq_project) == 10 * (5 * 64 * 9 + 5) + 24,
-       "the project is bytes only: 28874 of them (ten patterns)");
+    ok(sizeof(seq_step) == 9 && sizeof(seq_pattern) == 5 * 64 * 9 + 5 && sizeof(seq_project) == 10 * (5 * 64 * 9 + 5) + 24 + 2 + 64 * 3,
+       "the project is bytes only: 29068 of them (ten patterns, a song of 64 rows)");
     fresh();
     ok(seq_bpm(&prj) == 120 && prj.swing == 50 && prj.pat[SEQ_PATTERNS - 1].len[4] == 16 && prj.level[0] == 100, "a new project: 120 BPM, 16 steps, level 100");
     seq_set_bpm(&prj, 1000); ok(seq_bpm(&prj) == 300, "tempo clamps at 300");
@@ -241,6 +241,71 @@ int main(void)
     ok(s.rec && !s.take_done, "a plain start (REC while playing): no end");
     seq_stop(&s);
 
+    /* songs: rows of a pattern, its passes and its mutes, played in order */
+    fresh();
+    for (i = 0; i < 16u; i++) { seq_step_add(&prj.pat[0].step[0][i], 36, 100); seq_step_add(&prj.pat[0].step[2][i], 48, 100); }
+    for (i = 0; i < 16u; i++) { seq_step_add(&prj.pat[1].step[0][i], 38, 100); seq_step_add(&prj.pat[1].step[2][i], 50, 100); }
+    prj.song_n = 2; prj.song_loop = 1;
+    prj.song[0][0] = 0; prj.song[0][1] = 2; prj.song[0][2] = 1u << 2;   /* pattern 0 twice, track 2 muted */
+    prj.song[1][0] = 1; prj.song[1][1] = 1; prj.song[1][2] = 0;         /* pattern 1 once */
+    seq_song(&s, 1, 0);
+    seq_start(&s);
+    ok(s.pat == 0 && s.song_row == 0 && s.song_mute == 4, "a song starts on its row: the pattern and its mutes");
+    run(24 * 32);
+    ok(count(1, 0, 36) == 32 && count(1, 2, 48) == 0 && count(1, 0, 38) == 0, "two passes of pattern 0, track 2 muted by the row");
+    run(1);
+    ok(s.pat == 1 && s.song_row == 1 && nth(1, 0, 38, 0) == 24 * 32 && nth(1, 2, 50, 0) == 24 * 32, "then pattern 1, the mute lifted");
+    run(24 * 16 - 1);
+    run(1);
+    ok(s.pat == 0 && s.song_row == 0 && s.song_pass == 0 && s.playing, "LOOP: after the last row, the first again");
+    prj.mute[0] = 1; run(24);
+    ok(count(1, 0, 36) == 33, "a live mute adds to the row's (the first step had begun)");
+    prj.mute[0] = 0;
+    seq_stop(&s);
+    ok(balanced(), "a song leaves no note hanging");
+
+    fresh();
+    for (i = 0; i < 16u; i++) seq_step_add(&prj.pat[1].step[0][i], 38, 100);
+    prj.pat[1].len[3] = 24;                                    /* the longest track sets a pass */
+    prj.song_n = 2; prj.song_loop = 0;
+    prj.song[0][0] = 1; prj.song[0][1] = 1;
+    prj.song[1][0] = 2; prj.song[1][1] = 1;
+    seq_song(&s, 1, 1);
+    seq_cue(&s, 1, 0); run(96 * 4 + 1);
+    ok(s.pat == 2 && s.song_row == 1, "a count-in starts the song on its first row played");
+    run(24 * 16);
+    ok(!s.playing, "STOP: after the last row, play stops");
+    seq_stop(&s);
+    seq_song(&s, 1, 0); seq_start(&s); run(24 * 17);
+    ok(s.pat == 1 && count(1, 0, 38) == 17, "a pass is the longest track: 24 steps, not 16");
+    run(24 * 7 + 1);
+    ok(s.pat == 2 && s.song_row == 1, "then the next row");
+    seq_stop(&s);
+
+    fresh();
+    prj.song_n = 3; prj.song_loop = 1;
+    for (i = 0; i < 3u; i++) { prj.song[i][0] = (uint8_t)i; prj.song[i][1] = 1; }
+    seq_song(&s, 1, 2); seq_start(&s); run(24 * 4);
+    prj.song_n = 1;                                            /* the row playing deleted */
+    run(24 * 12 + 1);
+    ok(s.playing && s.song_row == 0 && s.pat == 0, "rows deleted under the one playing: the song goes on from the first");
+    seq_queue(&s, 3);
+    ok(!s.song_on && s.next_pat == 3, "a pattern queued leaves the song");
+    run(24 * 16);
+    ok(s.pat == 3, "and plays on as a pattern");
+    seq_song(&s, 1, 0);
+    run(24 * 15);
+    ok(s.pat == 3, "song mode switched on while playing: the pattern ends first");
+    run(24);
+    ok(s.pat == 0 && s.song_row == 0, "then the song's row");
+    seq_song(&s, 0, 0);
+    ok(!s.song_on && s.song_mute == 0, "switched off: no song, no row mutes");
+    seq_stop(&s);
+    fresh();
+    seq_song(&s, 1, 0); seq_start(&s);
+    ok(!s.song_on && s.playing, "an empty song plays the pattern");
+    seq_stop(&s);
+
     /* continue */
     fresh();
     for (i = 0; i < 16u; i++) seq_step_add(&prj.pat[0].step[0][i], 36, 100);
@@ -292,6 +357,6 @@ int main(void)
     ok(balanced(), "and ends every one");
 
     if (bad) return 1;
-    printf("seq: %d checks passed (steps, swing, gates, lengths, mutes, patterns, recording, takes)\n", checks);
+    printf("seq: %d checks passed (steps, swing, gates, lengths, mutes, patterns, recording, takes, songs)\n", checks);
     return 0;
 }

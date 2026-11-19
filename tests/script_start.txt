@@ -72,6 +72,7 @@
 5120 btn 11
 # shot 05-grid at 5860
 6120 btn 11
+6170 btn 11
 6320 btn 5
 # shot 06-mixer at 6960
 7220 btn 5

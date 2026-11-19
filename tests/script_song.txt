@@ -1,0 +1,84 @@
+# tests/run_host.sh: song mode. SEQ twice opens the song view; ENV adds a row (a copy of the cursor's), K1 its
+# pattern, K2 its passes, the keys F3 G3 A3 B3 C4 its mutes of D 2 3 4 5, K3 SONG / PATTERN mode, K4 LOOP / STOP.
+# In SONG mode PLAY plays the rows from the cursor's; K2 outside the view leaves it. The song is saved with the
+# project. Buttons: 4 ENV 6 EDIT 9 SAVE 11 SEQ 12 PLAY; encoders: 0 SELECT 2 K1 3 K2 4 K3 5 K4. A 2: 0 playing,
+# 1 pattern, 6 view (5 the song), 22 the song playing, 23 its row, 25 rows, 26 LOOP, 27 SONG mode, 28 the cursor.
+# A 5 R: row R, pattern | passes << 8 | mutes << 16. A 1 t 6: notes started on track t. 120 BPM: a pass 2 s.
+# pattern 0: a kick on step 1 (drums), a note on step 2 of track 2
+100 btn 6
+150 keys 2
+200 keys 0
+250 enc 0 1
+300 keys 1
+350 keys 0
+400 btn 6
+450 note 0 0 0 36
+450 note 0 1 1 53
+# the song view: empty
+500 btn 11
+550 btn 11
+600 is 2 0 6 5
+600 is 2 0 25 0
+# row 1: pattern 0, two passes, track 2 muted
+650 btn 4
+700 enc 3 1
+750 keys 4
+800 keys 0
+850 is 2 0 25 1
+850 is 5 0 0 131584
+# row 2: a copy, then pattern 1, one pass, track 2 back
+900 btn 4
+950 enc 2 1
+1000 enc 3 -1
+1050 keys 4
+1100 keys 0
+1150 is 5 1 0 257
+1150 is 2 0 28 1
+# STOP at the end; SONG mode on; the cursor to row 1
+1200 enc 5 -1
+1250 enc 4 1
+1300 is 2 0 26 0
+1300 is 2 0 27 1
+1350 enc 0 -1
+1400 is 2 0 28 0
+# PLAY: row 1 twice with track 2 muted, then row 2, then the end
+1450 btn 12
+1600 is 2 0 22 1
+1600 is 2 0 23 0
+1600 is 2 0 1 0
+5200 is 2 0 23 0
+5200 is 1 0 6 3      # the key's kick and one a pass
+5200 is 1 1 6 1      # the key's note only: muted by the row
+5800 is 2 0 23 1
+5800 is 2 0 1 1
+7700 is 2 0 0 0      # STOP: the song is over
+# LOOP, from row 2: it plays, then row 1 again
+7750 enc 5 1
+7800 enc 0 1
+7850 btn 12
+8100 is 2 0 23 1
+10000 is 2 0 23 0
+10000 is 2 0 0 1
+# K2 in another view leaves SONG mode: the pattern plays on
+10100 btn 11
+10150 enc 3 1
+10250 is 2 0 27 0
+10250 is 2 0 22 0
+10250 is 2 0 0 1
+10300 btn 12
+# saved with the project: SAVE twice, NEW PROJECT (no song), LOAD slot 1 (the song back)
+10400 btn 9
+10450 btn 9
+10500 is 3 0 0 1
+10550 enc 0 5
+10600 btn 4
+10650 btn 4
+10700 is 2 0 25 0
+10750 enc 0 -4
+10800 btn 4
+10850 btn 4
+10900 is 2 0 25 2
+10900 is 5 0 0 131584
+10900 is 5 1 0 257
+10900 is 2 0 26 1
+11000 end

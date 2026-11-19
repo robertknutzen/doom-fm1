@@ -18,7 +18,11 @@
  *
  * Takes. seq_cue starts from the top after a count-in (a click on track 0 every quarter note, the bar's first beat
  * accented; a key in its last half step lands on step 0), or waits for the first recorded note, which starts it on
- * step 0. With a take length the recording ends after that many steps and the pattern plays on. */
+ * step 0. With a take length the recording ends after that many steps and the pattern plays on.
+ *
+ * Songs. In song mode play starts on a row of the project's song: its pattern, with its tracks muted (on top of the
+ * project's mutes). When the pattern's longest track ends, the row has had a pass; after its passes the next row
+ * starts, from its first step. After the last row the song starts again, or stops (song_loop). */
 #include "seq.h"
 
 /* the default patches are E1M1's: distortion guitar, overdriven guitar, picked bass (an octave down); then strings */
@@ -57,6 +61,7 @@ void seq_project_init(seq_project *p)
     for (i = 0; i < SEQ_TRACKS; i++) { p->prog[i] = SEQ_DEFAULT_PROG[i]; p->level[i] = 100; p->oct[i] = SEQ_DEFAULT_OCT[i]; }
     seq_set_bpm(p, 120);
     p->swing = 50;
+    p->song_loop = 1;
 }
 
 /* ---- a step's notes */
@@ -145,11 +150,40 @@ static uint32_t pattern_len(const seq_pattern *p)   /* its longest track */
     return n;
 }
 
+static void song_load(seq *s)                /* the row song_row: its pattern and mutes */
+{
+    const uint8_t *r = s->prj->song[s->song_row];
+    s->pat = r[0] < SEQ_PATTERNS ? r[0] : 0u;
+    s->song_mute = r[2] & 0x1Fu;
+    s->song_pass = 0;
+}
+#define SONG_JUMP 0xFFu                       /* song_pass: go to song_row when the pattern ends (switched on playing) */
+
+/* a pattern's end in song mode: 1 a new row starts (from step 0), 0 the same row again, -1 the song is over */
+static int song_end(seq *s)
+{
+    uint32_t n = s->prj->song_n > SEQ_SONG_ROWS ? SEQ_SONG_ROWS : s->prj->song_n, passes;
+    if (!n) { s->song_on = 0; s->song_mute = 0; return 0; }
+    if (s->song_pass == SONG_JUMP) { if (s->song_row >= n) s->song_row = 0; song_load(s); return 1; }
+    passes = s->song_row < n ? s->prj->song[s->song_row][1] : 0u;
+    if (++s->song_pass < (passes ? passes : 1u) && s->song_row < n) return 0;
+    if (s->song_row + 1u < n) s->song_row++;
+    else if (s->prj->song_loop) s->song_row = 0;
+    else return -1;
+    song_load(s);
+    return 1;
+}
+
 static void step_begin(seq *s, uint32_t g)
 {
     const seq_pattern *p;
     uint32_t t, i;
     if (s->take && g >= s->take) { s->rec = 0; s->take = 0; s->take_done = 1; }   /* the take is over: play on */
+    if (g && s->song_on && g % pattern_len(&s->prj->pat[s->pat]) == 0u) {
+        int e = song_end(s);
+        if (e < 0) { seq_stop(s); return; }
+        if (e > 0) { s->tick = 0; g = 0; }
+    }
     if (g && s->next_pat != SEQ_NO_PATTERN && g % pattern_len(&s->prj->pat[s->pat]) == 0u) {
         s->pat = s->next_pat; s->next_pat = SEQ_NO_PATTERN;
         s->tick = 0; g = 0;
@@ -160,7 +194,7 @@ static void step_begin(seq *s, uint32_t g)
         uint32_t st = g % track_len(p, t);
         const seq_step *sp = &p->step[t][st];
         s->pos[t] = (uint8_t)st;
-        if (s->prj->mute[t] || (s->solo && !((s->solo >> t) & 1u))) continue;
+        if (s->prj->mute[t] || ((s->song_mute >> t) & 1u) || (s->solo && !((s->solo >> t) & 1u))) continue;
         for (i = 0; i < SEQ_NOTES; i++) {
             uint32_t note = sp->note[i];
             if (!note || rec_covers(s, t, st, note)) continue;
@@ -174,6 +208,11 @@ static void begin(seq *s)                    /* from the top, the notes held (a 
 {
     uint32_t t;
     if (s->next_pat != SEQ_NO_PATTERN) { s->pat = s->next_pat; s->next_pat = SEQ_NO_PATTERN; }
+    if (s->song_on) {                        /* song mode: from its first row played, or out of it with no rows */
+        if (s->song_from < s->prj->song_n && s->song_from < SEQ_SONG_ROWS) { s->song_row = s->song_from; song_load(s); }
+        else if (s->prj->song_n) { s->song_row = 0; song_load(s); }
+        else { s->song_on = 0; s->song_mute = 0; }
+    }
     s->tick = 0; s->gstep = 0; s->since = 0; s->beat = 0; s->cue = 0; s->cue_left = 0;
     for (t = 0; t < SEQ_TRACKS; t++) s->pos[t] = 0;
     s->playing = 1;
@@ -240,9 +279,18 @@ void seq_cue(seq *s, uint32_t bars, uint32_t take)
 
 void seq_continue(seq *s) { s->cue = 0; s->cue_left = 0; s->playing = 1; }
 
+void seq_song(seq *s, uint32_t on, uint32_t row)
+{
+    s->song_on = (uint8_t)(on != 0);
+    s->song_from = (uint8_t)(row < SEQ_SONG_ROWS ? row : 0u);
+    if (!on) { s->song_mute = 0; return; }
+    if (s->playing) { s->song_row = s->song_from; s->song_pass = SONG_JUMP; s->next_pat = SEQ_NO_PATTERN; }
+}
+
 void seq_queue(seq *s, uint32_t pat)
 {
     if (pat >= SEQ_PATTERNS) return;
+    s->song_on = 0; s->song_mute = 0;
     if (!s->playing) { s->pat = (uint8_t)pat; s->next_pat = SEQ_NO_PATTERN; return; }
     s->next_pat = pat == s->pat ? SEQ_NO_PATTERN : (uint8_t)pat;
 }

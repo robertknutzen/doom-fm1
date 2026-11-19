@@ -22,6 +22,10 @@ The first version, forked from OPLBOX at cd008e1.
   (`tools/manual_shots.sh`, `tests/script_start.txt`, also run by `tests/run_host.sh`).
 - `FACE=path` in the build: the status bar shows Doom's face from your WAD (`tools/doomface.py`), at 2x, its
   frame chosen from the voices; for your own unit, refused by `--release`.
+- Song mode: SEQ twice opens the song, a list of rows, each a pattern, its passes (1-64) and its track mutes
+  (on top of the live mutes). K3 there turns SONG mode on (PLAY plays the song), K4 picks LOOP or STOP at the end;
+  K2 elsewhere goes back to PATTERN mode. The song is saved with the project (194 bytes more; the slots stay
+  32 KiB); projects saved before load with an empty song.
 - Takes: PLAY with REC armed counts in 1 or 2 bars on a wood block, or waits for the first note or MIDI Start
   (COUNT IN in the menu: OFF, 1 BAR, 2 BARS, WAIT). After one pass of the selected track, REC turns off and the
   pattern plays on. REC pressed while playing records as before, with no end.
