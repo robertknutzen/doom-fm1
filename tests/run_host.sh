@@ -73,6 +73,11 @@ echo "script_seq: $(grep -c ': ok$' build/host/seq.txt) checks passed (step entr
 HOST_SHOTS=1450 build/host/doomed build/host/mix tests/script_mixer.txt > build/host/mix.txt || {
   grep FAIL build/host/mix.txt >&2; echo "FAIL: tests/script_mixer.txt" >&2; exit 1; }
 echo "script_mixer: $(grep -c ': ok$' build/host/mix.txt) checks passed (levels, mutes, solos)"
+# REC takes (tests/script_rec.txt): the count-in, waiting for a note or MIDI Start, the take's end, REC while playing;
+# and a queued pattern waiting for the longest track
+build/host/doomed build/host/rec tests/script_rec.txt > build/host/rec.txt || {
+  grep FAIL build/host/rec.txt >&2; echo "FAIL: tests/script_rec.txt" >&2; exit 1; }
+echo "script_rec: $(grep -c ': ok$' build/host/rec.txt) checks passed (count-in, wait, take end, pattern change)"
 # a project saved with eight patterns (before there were ten): slot 2 made from script_seq's slot 1, cut to eight
 python3 - build/host/slots/slot1.dmp build/host/slots/slot2.dmp <<'PY'
 import struct, sys, zlib

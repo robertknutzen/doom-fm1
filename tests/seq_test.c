@@ -148,11 +148,97 @@ int main(void)
     seq_queue(&s, 1);
     ok(s.pat == 0 && s.next_pat == 1, "playing: the pattern is queued");
     run(24 * 13);
-    ok(s.pat == 1 && count(1, 0, 36) == 16 && nth(1, 0, 38, 0) == 384 && nth(1, 0, 40, 0) == 408, "it starts at the bar, from its first step");
+    ok(s.pat == 1 && count(1, 0, 36) == 16 && nth(1, 0, 38, 0) == 384 && nth(1, 0, 40, 0) == 408, "it starts at the end of the pattern (16 steps), from its first step");
     seq_queue(&s, 1);
     ok(s.next_pat == SEQ_NO_PATTERN, "queueing the playing pattern queues nothing");
     seq_queue(&s, 0); seq_queue(&s, 1);
     ok(s.next_pat == SEQ_NO_PATTERN, "nor does going back to it");
+    seq_stop(&s);
+
+    /* the pattern changes when its longest track ends: 16 and 24 steps, the change at step 24 */
+    fresh();
+    prj.pat[0].len[2] = 24;
+    seq_step_add(&prj.pat[1].step[0][0], 38, 100);
+    seq_start(&s); run(24 * 3);
+    seq_queue(&s, 1);
+    run(24 * 13);
+    ok(s.pat == 0, "not at the bar (step 16) with a 24-step track");
+    run(24 * 8 + 1);
+    ok(s.pat == 1 && nth(1, 0, 38, 0) == 24 * 24, "but after step 24, the longest track's end");
+    seq_stop(&s);
+
+    /* a take: a bar of clicks (76 accented, then 77), step 0 a quarter after the last */
+    fresh();
+    s.click[0] = 76; s.click[1] = 77;
+    seq_step_add(&prj.pat[0].step[0][0], 36, 100);
+    seq_cue(&s, 1, 16);
+    ok(s.cue == 1 && !s.playing, "a count-in: not playing yet");
+    run(96 * 4 - 1);
+    ok(count(1, 0, 76) == 1 && count(1, 0, 77) == 3 && nth(1, 0, 76, 0) == 0 && nth(1, 0, 77, 0) == 96 && nth(1, 0, 77, 2) == 288,
+       "four clicks a quarter apart, the first accented");
+    ok(count(1, 0, 36) == 0 && !s.playing, "nothing of the pattern during them");
+    run(2);
+    ok(s.playing && s.cue == 0 && nth(1, 0, 36, 0) == 384, "the pattern from step 0, a quarter after the last click");
+    seq_stop(&s);
+    ok(balanced(), "the clicks end");
+    fresh();
+    s.click[0] = 76; s.click[1] = 77;
+    seq_cue(&s, 2, 0); run(96 * 8);
+    ok(count(1, 0, 76) == 2 && count(1, 0, 77) == 6 && s.playing, "two bars: eight clicks, two accented");
+    seq_stop(&s);
+    ok(s.cue == 0 && !s.playing, "stop during a count-in ends it");
+
+    /* a key in the count-in's last half step lands on step 0, and is not played twice */
+    fresh();
+    s.rec = 1;
+    seq_cue(&s, 1, 0); run(96 * 4 - 10);
+    seq_rec_on(&s, 2, 50, 100);
+    ok(seq_step_has(&prj.pat[0].step[2][0], 50), "an early downbeat lands on step 0");
+    run(20); seq_rec_off(&s, 2, 50);
+    ok(count(1, 2, 50) == 0, "and does not sound again under the finger");
+    seq_stop(&s);
+    fresh();
+    s.rec = 1;
+    seq_cue(&s, 1, 0); run(40);
+    seq_rec_on(&s, 2, 52, 100);
+    for (i = 0; i < 16u && !seq_step_has(&prj.pat[0].step[2][i], 52); i++) {}
+    ok(i == 16, "a key early in the count-in is not recorded");
+    seq_stop(&s);
+
+    /* waiting: nothing plays until the first recorded note, which starts the take on step 0 */
+    fresh();
+    s.rec = 1;
+    seq_cue(&s, SEQ_CUE_WAIT, 16);
+    run(500);
+    ok(s.cue == 2 && !s.playing && lg_n == 0, "waiting: nothing ticks");
+    seq_rec_on(&s, 1, 60, 90);
+    ok(s.playing && s.cue == 0 && seq_step_has(&prj.pat[0].step[1][0], 60), "the first note starts it, on step 0");
+    run(24); seq_rec_off(&s, 1, 60);
+    ok(count(1, 1, 60) == 0 && prj.pat[0].step[1][0].gate == 4, "not played twice; its gate from the key");
+    fresh();
+    s.rec = 1;
+    seq_cue(&s, SEQ_CUE_WAIT, 16);
+    seq_start(&s);
+    ok(s.playing && s.take == 16, "or a start (MIDI Start), the take kept");
+    seq_stop(&s);
+
+    /* the take ends after its steps: rec off, play on */
+    fresh();
+    s.rec = 1;
+    seq_cue(&s, 0, 12);
+    run(24 * 11 + 3);
+    seq_rec_on(&s, 3, 40, 100); run(2); seq_rec_off(&s, 3, 40);
+    ok(s.rec && !s.take_done && seq_step_has(&prj.pat[0].step[3][11], 40), "recording through the take's last step");
+    run(24);
+    ok(!s.rec && s.take_done && s.playing, "after it: REC off, still playing");
+    seq_rec_on(&s, 3, 41, 100);
+    for (i = 0; i < 16u && !seq_step_has(&prj.pat[0].step[3][i], 41); i++) {}
+    ok(i == 16, "nothing more is recorded");
+    seq_stop(&s);
+    fresh();
+    s.rec = 1;
+    seq_start(&s); run(24 * 40);
+    ok(s.rec && !s.take_done, "a plain start (REC while playing): no end");
     seq_stop(&s);
 
     /* continue */
@@ -206,6 +292,6 @@ int main(void)
     ok(balanced(), "and ends every one");
 
     if (bad) return 1;
-    printf("seq: %d checks passed (steps, swing, gates, lengths, mutes, patterns, recording)\n", checks);
+    printf("seq: %d checks passed (steps, swing, gates, lengths, mutes, patterns, recording, takes)\n", checks);
     return 0;
 }

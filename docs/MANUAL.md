@@ -82,13 +82,14 @@ The rest of this manual goes through each part in detail.
 ## The screen
 
 - **Top line:** `DOOMED`, the project's slot (`S3`, `S-` if unsaved), then `EXT` when the clock is external, `REC`
-  when recording is armed and `EDIT` in step entry. Messages appear here for two seconds.
+  when recording is armed, `IN 4`..`IN 1` (the beats left) during a count-in or `WAIT` while a take waits, and
+  `EDIT` in step entry. Messages appear here for two seconds.
 - **Main view:** one row per track: a lamp that flashes on each note, the track (`D`, `2`-`5`), the patch number
   and name (the drum row names the last drum key played), the level bar or `MUTE`, and the octave (the drums show
   the key window, `W1`-`W3`). Below the rows are the selected track's 64 steps, 16 per row. Lit steps have notes,
   the white step is the playhead, and a white frame marks the EDIT cursor.
-- **Status bar:** TEMPO (dashes while waiting for an external clock), PAT (a small digit is the pattern queued for
-  the next bar), the face, VOICES (one segment per chip voice: bright for a held note, dark red while it rings
+- **Status bar:** TEMPO (dashes while waiting for an external clock), PAT (a small digit is the pattern queued, which
+  starts when the playing pattern's longest track ends), the face, VOICES (one segment per chip voice: bright for a held note, dark red while it rings
   out), STEP, the CPU load of the audio interrupt, and the track's length and the swing. In EDIT that last line
   shows the cursor step's gate and velocity instead (amber; `VEL -` for an empty step).
 - **The face** follows the voices in use: bored (none), awake (1-2), grinning (3-5), straining (6-8), screaming
@@ -107,7 +108,7 @@ The rest of this manual goes through each part in detail.
 | --- | --- |
 | **PLAY** | start from the top / stop. After an audio overload, PLAY clears it |
 | **HOME** | back to step 1 (the EDIT cursor too) |
-| **REC** | arm recording: while the pattern plays, the keys and incoming MIDI land on the nearest step, held as long as you held them |
+| **REC** | arm recording: while the pattern plays, the keys and incoming MIDI land on the nearest step, held as long as you held them. Pressed while playing, it records until you press it again. See [Recording a take](#recording-a-take) for PLAY with REC armed |
 | **EDIT** | step entry on / off |
 | **SEQ** | the grid: all five tracks, 16 steps per page (the page follows the playhead or the cursor) |
 | **FX** | the scope: nine oscilloscopes, one per voice of the first chip, labelled with the track and patch |
@@ -121,7 +122,7 @@ The rest of this manual goes through each part in detail.
 | **PRESETS** | the track's patch, 0-127 (not on the drums) |
 | **ALGO** | the track's level |
 | **K1** | tempo, 30-300 BPM |
-| **K2** | pattern 0-9: queued for the next bar while playing, immediate while stopped. Patterns count from 0, as in a tracker; a project starts on pattern 0 |
+| **K2** | pattern 0-9: queued while playing, it starts when the playing pattern's longest track ends (a 32-step track: after 32 steps); immediate while stopped. Patterns count from 0, as in a tracker; a project starts on pattern 0 |
 | **K3** | the selected track's length, 1-64 steps |
 | **K4** | swing, 50-75 % |
 | **MASTER** | volume |
@@ -163,6 +164,22 @@ cursor step's notes.
 
 While recording a playing pattern, the keys record rather than enter steps.
 
+## Recording a take
+
+Arm **REC** while stopped, then press **PLAY**. What happens first is set by COUNT IN in the menu:
+
+- **OFF:** it starts at once.
+- **1 BAR / 2 BARS:** a wood block counts in on the drum track, one click per beat with the first beat of each bar
+  accented, and the take starts on the beat after the last click. The top line counts down the beats (`IN 4`), and
+  the PLAY light flashes with each click. A note played in the last half step before the take starts lands on step 1.
+- **WAIT:** nothing plays (`WAIT`, PLAY blinks) until the first note from the keys or MIDI, which starts the take
+  and lands on step 1, or until MIDI Start (or Continue), even with the clock INTERNAL. MIDI Stop cancels the wait.
+  This is for recording from external gear.
+
+The take runs for one pass of the selected track's length. Then REC turns off and the pattern plays on, so you hear
+what you recorded. Press PLAY to stop at any time, including during the count-in. HOME restarts without ending the
+take's recording: it carries on as if REC had been pressed while playing. The click uses the drum track's level.
+
 ## The menu (GLO)
 
 SELECT picks a line (the menu scrolls) and K1 changes its value. ENV runs the action. Actions that destroy
@@ -173,6 +190,7 @@ seconds.
 | --- | --- |
 | MIDI CHANNELS | which four channels play tracks 2-5: 1-4, 5-8, 9-12, 13-16. Channel 10 is always the drums, so the 9-12 block reaches only three tracks |
 | CLOCK | INTERNAL, or EXTERNAL: MIDI clock (USB or TRS) drives the sequencer, MIDI start/continue/stop control it, and PLAY does nothing |
+| COUNT IN | what PLAY does with REC armed: OFF, 1 BAR or 2 BARS of clicks, or WAIT for a note or MIDI Start (see [Recording a take](#recording-a-take)) |
 | 2ND VOICES | ON: double-voice instruments use two voices, as in Doom. OFF: one, so more notes fit |
 | VOICES | 9, 12, 15 or 18. Nine is Doom on an OPL2 (a Sound Blaster); more run a second OPL2, as Doom's OPL3 mode had 18. More voices cost CPU while they sound: watch the CPU figure (keep it under 85 %). Changing it stops the notes that sound; the pattern plays on |
 | KEY VELOCITY | the panel keys' velocity |
@@ -182,18 +200,18 @@ seconds.
 | CLEAR TRACK / CLEAR PATTERN | the selected track in this pattern / every track in this pattern |
 | NEW PROJECT | an empty project, 120 BPM, the default patches: E1M1's (2 Distortion Guitar, 3 Overdriven Guitar, 4 picked Electric Bass an octave down), 5 String Ensemble |
 
-The MIDI, clock, voice, voice count and velocity settings, and the slot last saved or loaded, survive power-off.
+The MIDI, clock, count-in, voice, voice count and velocity settings, and the slot last saved or loaded, survive power-off.
 The slot is loaded again at power-on. Changes made after the last save are not kept: save before switching off.
 
 ## MIDI
 
 | Message | Effect |
 | --- | --- |
-| Note on / off | plays the track, and records it when REC is armed and the pattern plays |
+| Note on / off | plays the track, and records it when REC is armed and the pattern plays; the first starts a take that waits (COUNT IN: WAIT) |
 | Program change | the track's patch (melodic tracks) |
 | CC 7 | the track's level |
 | CC 120, 123 | all notes off on that track |
 | Pitch bend | the upper 7 bits, ±2 semitones, as Doom |
-| Clock, start, continue, stop | with CLOCK set to EXTERNAL |
+| Clock, start, continue, stop | with CLOCK set to EXTERNAL. With CLOCK INTERNAL, start and continue begin a take that waits, and stop cancels it |
 
 USB and the TRS jack are merged. Over USB the FM-1 shows up as `DOOMed FM-1`.

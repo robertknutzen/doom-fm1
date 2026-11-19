@@ -9,12 +9,16 @@
  * drift against each other until the pattern is started again. A muted track starts no notes; the ones it holds end
  * at their gate. With any track soloed, only soloed tracks start notes (a mute still wins).
  *
- * Patterns. seq_queue changes the pattern at the next bar (a multiple of 16 steps), and the new one starts from its
- * first step.
+ * Patterns. seq_queue changes the pattern when its longest track ends (a multiple of that track's length), and the
+ * new one starts from its first step.
  *
  * Recording. With rec set and the sequencer playing, a key lands on the step nearest in time: the one that has
  * begun when less than half of it has passed, else the next, which then does not play that note again under the
- * player's finger. The key's release sets the step's gate to how long it was held. */
+ * player's finger. The key's release sets the step's gate to how long it was held.
+ *
+ * Takes. seq_cue starts from the top after a count-in (a click on track 0 every quarter note, the bar's first beat
+ * accented; a key in its last half step lands on step 0), or waits for the first recorded note, which starts it on
+ * step 0. With a take length the recording ends after that many steps and the pattern plays on. */
 #include "seq.h"
 
 /* the default patches are E1M1's: distortion guitar, overdriven guitar, picked bass (an octave down); then strings */
@@ -134,11 +138,19 @@ static int rec_covers(seq *s, uint32_t track, uint32_t step, uint32_t note)
     return 0;
 }
 
+static uint32_t pattern_len(const seq_pattern *p)   /* its longest track */
+{
+    uint32_t t, n = 1;
+    for (t = 0; t < SEQ_TRACKS; t++) if (track_len(p, t) > n) n = track_len(p, t);
+    return n;
+}
+
 static void step_begin(seq *s, uint32_t g)
 {
     const seq_pattern *p;
     uint32_t t, i;
-    if (g && s->next_pat != SEQ_NO_PATTERN && g % 16u == 0u) {
+    if (s->take && g >= s->take) { s->rec = 0; s->take = 0; s->take_done = 1; }   /* the take is over: play on */
+    if (g && s->next_pat != SEQ_NO_PATTERN && g % pattern_len(&s->prj->pat[s->pat]) == 0u) {
         s->pat = s->next_pat; s->next_pat = SEQ_NO_PATTERN;
         s->tick = 0; g = 0;
     }
@@ -158,16 +170,33 @@ static void step_begin(seq *s, uint32_t g)
     }
 }
 
+static void begin(seq *s)                    /* from the top, the notes held (a click) left to end */
+{
+    uint32_t t;
+    if (s->next_pat != SEQ_NO_PATTERN) { s->pat = s->next_pat; s->next_pat = SEQ_NO_PATTERN; }
+    s->tick = 0; s->gstep = 0; s->since = 0; s->beat = 0; s->cue = 0; s->cue_left = 0;
+    for (t = 0; t < SEQ_TRACKS; t++) s->pos[t] = 0;
+    s->playing = 1;
+}
+
 void seq_tick(seq *s)
 {
     uint32_t i, r;
-    if (!s->playing) return;
+    if (!s->playing && s->cue != 1u) return;
     for (i = 0; i < s->n_held;) {
         if (s->held[i].left <= 1u) held_end(s, i);
         else { s->held[i].left--; i++; }
     }
     for (i = 0; i < SEQ_REC_HELD; i++)
         if ((s->rec_held[i].used & 1u) && s->rec_held[i].ticks < 0xFFFFu) s->rec_held[i].ticks++;   /* 1, 3: the key is down */
+    if (s->cue == 1u) {                      /* counting in: a click each quarter, then the take from the top */
+        if (s->cue_left % SEQ_PPQN == 0u) {
+            uint32_t first = (s->cue_left / SEQ_PPQN) % 4u == 0u, note = s->click[first ? 0 : 1];
+            if (note) { hold(s, 0, note, SEQ_PPQN / 8u); s->on(s->ctx, 0, note, first ? 127u : 96u); }
+        }
+        if (--s->cue_left == 0u) begin(s);
+        return;
+    }
     if (s->tick && s->tick % SEQ_PPQN == 0u) s->beat++;
     r = s->tick % (2u * SEQ_STEP_TICKS);
     if (r == 0u) step_begin(s, 2u * (s->tick / (2u * SEQ_STEP_TICKS)));
@@ -187,22 +216,29 @@ void seq_init(seq *s, seq_project *prj, seq_on_fn on, seq_off_fn off, void *ctx)
 void seq_stop(seq *s)
 {
     uint32_t i;
-    s->playing = 0;
+    s->playing = 0; s->cue = 0; s->cue_left = 0; s->take = 0;
     while (s->n_held) held_end(s, 0);
     for (i = 0; i < SEQ_REC_HELD; i++) s->rec_held[i].used = 0;
 }
 
-void seq_start(seq *s)
+void seq_start(seq *s)                       /* (a take going on: it keeps its length) */
 {
-    uint32_t t;
+    uint32_t take = s->take;
     seq_stop(s);
-    if (s->next_pat != SEQ_NO_PATTERN) { s->pat = s->next_pat; s->next_pat = SEQ_NO_PATTERN; }
-    s->tick = 0; s->gstep = 0; s->since = 0; s->beat = 0;
-    for (t = 0; t < SEQ_TRACKS; t++) s->pos[t] = 0;
-    s->playing = 1;
+    s->take = (uint8_t)take;
+    begin(s);
 }
 
-void seq_continue(seq *s) { s->playing = 1; }
+void seq_cue(seq *s, uint32_t bars, uint32_t take)
+{
+    seq_stop(s);
+    s->take = (uint8_t)(take > 255u ? 255u : take); s->take_done = 0;
+    if (bars == SEQ_CUE_WAIT) s->cue = 2;
+    else if (bars) { s->cue = 1; s->cue_left = bars * 4u * SEQ_PPQN; }
+    else begin(s);
+}
+
+void seq_continue(seq *s) { s->cue = 0; s->cue_left = 0; s->playing = 1; }
 
 void seq_queue(seq *s, uint32_t pat)
 {
@@ -216,18 +252,28 @@ void seq_rec_on(seq *s, uint32_t track, uint32_t note, uint32_t vel)
 {
     seq_pattern *p = &s->prj->pat[s->pat];
     uint32_t g = s->gstep, step_len, st, i, early = 0, slot = SEQ_REC_HELD;
-    if (!s->playing || !s->rec || track >= SEQ_TRACKS || !note || note > 127u) return;
+    if (!s->rec || track >= SEQ_TRACKS || !note || note > 127u) return;
+    if (s->cue == 2u) { begin(s); p = &s->prj->pat[s->pat]; g = 0; }   /* waiting: this note starts the take */
+    if (s->cue == 1u) {                      /* counting in: only a key in its last half step, onto step 0 */
+        if (s->cue_left > SEQ_STEP_TICKS / 2u) return;
+        p = &s->prj->pat[s->next_pat != SEQ_NO_PATTERN ? s->next_pat : s->pat];
+        st = 0; early = 1;
+        seq_step_add(&p->step[track][0], note, vel);
+        goto measure;
+    }
+    if (!s->playing) return;
     step_len = (g & 1u) ? SEQ_STEP_TICKS - swing_ticks(s->prj) : SEQ_STEP_TICKS + swing_ticks(s->prj);
     if (s->since * 2u >= step_len) { g++; early = 1; }   /* nearer the step to come */
     st = g % track_len(p, track);
     seq_step_add(&p->step[track][st], note, vel);
+measure:
     for (i = 0; i < SEQ_REC_HELD; i++) {
         if (s->rec_held[i].used && s->rec_held[i].track == track && s->rec_held[i].note == note) { slot = i; break; }
         if (!s->rec_held[i].used && slot == SEQ_REC_HELD) slot = i;
     }
     if (slot == SEQ_REC_HELD) return;        /* more keys than are measured: the step keeps its gate */
     s->rec_held[slot].track = (uint8_t)track; s->rec_held[slot].note = (uint8_t)note;
-    s->rec_held[slot].pat = s->pat; s->rec_held[slot].step = (uint8_t)st;
+    s->rec_held[slot].pat = (uint8_t)(p - s->prj->pat); s->rec_held[slot].step = (uint8_t)st;
     s->rec_held[slot].ticks = 0;
     s->rec_held[slot].used = (uint8_t)(early ? 3u : 1u);   /* 3: down, its step still to come */
 }

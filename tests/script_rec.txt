@@ -1,0 +1,79 @@
+# tests/run_host.sh: REC takes. PLAY with REC armed counts in (COUNT IN in the menu: a bar of clicks on the drum
+# track) or waits for a note or MIDI Start; after one pass of the selected track REC goes off and the pattern plays
+# on. REC pressed while playing records with no end. A queued pattern starts after the longest track.
+# Buttons: 7 GLO 12 PLAY 13 REC; encoders: 0 SELECT 2 K1 3 K2 4 K3. A 2: 0 playing, 1 pattern, 5 sq.rec, 12 queued,
+# 19 the cue (1 counting in, 2 waiting), 20 REC armed, 21 COUNT IN. A 1 0 6: drum notes started. 120 BPM: a bar 2 s.
+# COUNT IN: 1 BAR
+100 btn 7
+150 enc 0 2
+200 enc 2 1
+250 is 2 0 21 1
+300 btn 7
+# a take: four clicks, then a pass of the drums' 16 steps
+350 btn 13
+400 is 2 0 20 1
+450 btn 12
+500 is 2 0 19 1
+500 is 2 0 0 0
+2300 is 2 0 0 0
+2300 is 1 0 6 4      # four clicks
+2600 is 2 0 0 1
+2600 is 2 0 19 0
+2960 keys 2
+3010 keys 0
+3200 note 0 0 4 36   # a kick recorded on step 4 (the take began about 2450)
+3200 is 2 0 5 1
+4300 is 2 0 20 1
+4700 is 2 0 20 0     # the pass is over: REC off
+4700 is 2 0 5 0
+4700 is 2 0 0 1      # and it plays on
+4800 btn 12
+4850 is 2 0 0 0
+# COUNT IN: WAIT, a MIDI note on channel 2 (track 2) starts the take on step 0, played once
+4900 btn 7
+4950 enc 2 2
+5000 is 2 0 21 3
+5050 btn 7
+5100 btn 13
+5150 btn 12
+5200 is 2 0 19 2
+6500 is 2 0 0 0      # nothing until the note
+6600 midi 0x91 60 100
+6650 is 2 0 0 1
+6650 is 2 0 19 0
+6650 note 0 2 0 60
+6700 midi 0x81 60 0
+6800 is 1 2 6 1      # not played twice under the finger
+6900 btn 12
+6950 is 2 0 0 0
+# WAIT with the internal clock: MIDI Start starts it, MIDI Stop while waiting cancels
+7000 btn 12
+7050 is 2 0 19 2
+7100 midi 0xFC 0 0
+7150 is 2 0 19 0
+7200 btn 12
+7250 is 2 0 19 2
+7300 midi 0xFA 0 0
+7350 is 2 0 0 1
+7350 is 2 0 19 0
+7400 btn 12
+# REC pressed while playing: live recording, no end
+7450 btn 13
+7500 is 2 0 20 0
+7550 btn 12
+7600 btn 13
+7650 is 2 0 5 1
+10000 is 2 0 5 1
+10000 is 2 0 20 1
+10050 btn 13
+# a queued pattern waits for the longest track: the drums at 32 steps, the switch after 4 s, not the bar (2 s)
+10100 enc 4 16
+10150 btn 12
+10200 btn 12
+10250 is 1 0 4 32
+10300 enc 3 1
+10350 is 2 0 12 1
+12600 is 2 0 1 0
+14400 is 2 0 1 1
+14450 btn 12
+14500 end

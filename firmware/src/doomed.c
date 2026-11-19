@@ -5,21 +5,23 @@
  * Instruments) / SLOOP (isod89), GPL-3.0. OPL core: DOSBox's dbopl (GPL-2+), as OPLBOX reduced it to one OPL2.
  * Voice engine after Chocolate Doom's i_oplmusic.c (GPL-2+): oplvoice.c.
  *
- * Five tracks: D the drums (the percussion bank, keys 35..81), 2..5 melodic. A project is 8 patterns of up to 64
+ * Five tracks: D the drums (the percussion bank, keys 35..81), 2..5 melodic. A project is 10 patterns of up to 64
  * steps a track; ten projects fit the flash slots.
  *
  *   PLAY           start from the top / stop      HOME     back to the first step (EDIT: the cursor too)
- *   REC            record what the keys and MIDI play into the pattern, while it plays (the LED says armed)
+ *   REC            record what the keys and MIDI play into the pattern, while it plays (the LED says armed). PLAY
+ *                  with REC armed is a take: COUNT IN (the menu) counts 1 or 2 bars in, or waits for a note or MIDI
+ *                  Start; after one pass of the selected track REC goes off and the pattern plays on
  *   EDIT           step entry: the keys put notes on the cursor's step (again: take them off), then it moves on
  *   SEQ            the grid: all five tracks, 16 steps a page       FX   nine oscilloscopes, one a voice
- *   GLO            the menu: MIDI channels, clock, second voices, key velocity, save, load, copy, clear
+ *   GLO            the menu: MIDI channels, clock, count-in, second voices, key velocity, save, load, copy, clear
  *   SAVE           the menu's SAVE line; SAVE again writes the project to the slot shown
  *   ARP            mute / unmute the selected track; LFO held: the keys F3 G3 A3 B3 C4 mute tracks D 2 3 4 5
  *   LFO tapped     the mixer: a fader a track; K1..K4 the levels of tracks 2..5, ALGO the selected one's; the keys
  *                  F3 G3 A3 B3 C4 mute D 2 3 4 5, D4 E4 F4 G4 A4 solo them (the key LEDs show which)
  *   OCT- OCT+      the keys' octave on the selected track (the drums: which 27 of the 47 keys)
  *   SELECT         the track                      PRESETS  its patch            ALGO   its level
- *   K1             tempo 30..300                  K2       pattern 1..8 (from the next bar while playing)
+ *   K1             tempo 30..300                  K2       pattern 0..9 (playing: after its longest track)
  *   K3             the track's length 1..64       K4       swing 50..75 %
  *   in EDIT:       K1 the cursor, K2 the step's gate, K4 its velocity, SCL clears it, ENV skips it (a rest)
  *   in the menu:   SELECT the line, K1 its value, ENV does it (twice for the ones that destroy something)
@@ -59,8 +61,9 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
 
 #define N_TRACKS SEQ_TRACKS
 static seq_project prj __attribute__((section(".pool")));   /* the project being played and edited (23 KB) */
-static struct { uint8_t ver, midi_block, clock_ext, single, slot, key_vel, voices, pad; } set = { 1, 0, 0, 0, 0, 100, 9, 0 };
-/* voices: 9, 12, 15 or 18 (a byte that was padding: settings from before it read 0, which is 9) */
+static struct { uint8_t ver, midi_block, clock_ext, single, slot, key_vel, voices, count_in; } set = { 1, 0, 0, 0, 0, 100, 9, 0 };
+/* voices: 9, 12, 15 or 18 (a byte that was padding: settings from before it read 0, which is 9). count_in: REC's
+ * take, 0 at once, 1 or 2 bars of clicks, 3 waiting for a note or MIDI Start (the last padding byte) */
 
 static volatile uint32_t chip_run;            /* 1: the ISR generates sound (main writes, ISR reads) */
 static volatile uint32_t audio_us;            /* the last ISR's render time, for the screen */
@@ -128,11 +131,20 @@ static void transport(uint32_t what)          /* (ISR) 0 stop, 1 start from the 
     else if (what == 2u) seq_continue(&sq);
     else seq_stop(&sq);
 }
+/* (ISR) PLAY: count 0 at once, 1 or 2 bars counted in, 3 waiting; take: steps until REC ends (0: never) */
+#define CLICK_HI 76u                          /* the count-in: the percussion bank's high wood block, then the low */
+#define CLICK_LO 77u
+static void play(uint32_t count, uint32_t take)
+{
+    seq_cue(&sq, count >= 3u ? SEQ_CUE_WAIT : count, take);
+    tick_acc = 0; ext_left = 0;
+}
 
 static void note_in(uint32_t t, uint32_t n, uint32_t v)   /* (ISR) a key or a MIDI note on track t */
 {
     if (!t && (n < OPLV_PERC_LO || n > OPLV_PERC_HI)) return;
     oplv_note_on(&eng, t, n, v);
+    if (sq.cue == 2u && sq.rec) { tick_acc = 0; ext_left = 0; }   /* waiting: this note starts the take */
     seq_rec_on(&sq, t, n, v);
     hit(t);
 }
@@ -163,7 +175,11 @@ static void midi_in(void)                     /* (ISR) everything that has come 
             continue;
         }
         if (st >= 0xF8u) {
-            if (!set.clock_ext) continue;
+            if (!set.clock_ext) {             /* internal: only a take waiting hears start (continue) and stop */
+                if (sq.cue == 2u && (st == 0xFAu || st == 0xFBu)) transport(1);
+                else if (sq.cue == 2u && st == 0xFCu) transport(0);
+                continue;
+            }
             if (st == 0xFAu) transport(1);
             else if (st == 0xFBu) transport(2);
             else if (st == 0xFCu) transport(0);
@@ -175,7 +191,7 @@ static void midi_in(void)                     /* (ISR) everything that has come 
                     ext_per = 0;              /* the first clock, or the first after a second's silence */
                 ext_gap = 0;
                 spt_q16 = ext_per ? ext_per << 6 : SPT_Q16(120u);
-                if (sq.playing) {
+                if (sq.playing || sq.cue == 1u) {
                     while (ext_left) { seq_tick(&sq); ext_left--; }
                     seq_tick(&sq);
                     ext_left = 3; tick_acc = spt_q16;
@@ -224,7 +240,7 @@ static void ev_run(uint32_t e)                /* (ISR) */
     case EV_PROG: oplv_program(&eng, part, a); break;
     case EV_VOL: oplv_volume(&eng, part, a); break;
     case EV_ALLOFF: oplv_all_off(&eng, part); break;
-    case EV_PLAY: transport(1); break;
+    case EV_PLAY: play(a, b); break;
     case EV_STOP: transport(0); break;
     case EV_PAT: seq_queue(&sq, a); break;
     case EV_REC: sq.rec = (uint8_t)a; break;
@@ -238,7 +254,7 @@ static void refill(void)                      /* (ISR) the next block of native 
     uint32_t k = NAT_CHUNK, i;
     midi_in();
     while (eq_r != eq_w) { ev_run(eq[eq_r % EQ_N]); eq_r++; }
-    if (sq.playing) {
+    if (sq.playing || sq.cue == 1u) {
         if (!set.clock_ext) {
             uint32_t bpm = seq_bpm(&prj);
             if (bpm != spt_bpm) { spt_bpm = bpm; spt_q16 = SPT_Q16(bpm); }
@@ -359,6 +375,7 @@ static void project_apply(void)               /* (ISR off) the chip and the engi
     engine_init();
     seq_init(&sq, &prj, sq_on, sq_off, 0);
     sq.rec = (uint8_t)rec_arm;
+    sq.click[0] = CLICK_HI; sq.click[1] = CLICK_LO;
     eq_r = eq_w;
     nat_rd = nat_n = 0; rs_phase = 0; s_prev = s_cur = 0;
     tick_acc = 0; ext_left = 0; spt_bpm = 0;
@@ -600,6 +617,8 @@ static void draw_header(void)
         x = cv_text(x + 10, 1, &FONT_S, s, C_MUTE);
         if (set.clock_ext) x = cv_text(x + 10, 1, &FONT_S, "EXT", C_ACC);
         if (rec_arm) x = cv_text(x + 10, 1, &FONT_S, "REC", C_RED);
+        if (sq.cue == 2u) x = cv_text(x + 10, 1, &FONT_S, "WAIT", C_ACC);
+        else if (sq.cue == 1u) { s[0] = 'I'; s[1] = 'N'; s[2] = ' '; catu(s + 3, (sq.cue_left + SEQ_PPQN - 1u) / SEQ_PPQN); x = cv_text(x + 10, 1, &FONT_S, s, C_ACC); }
         if (edit) cv_text(x + 10, 1, &FONT_S, "EDIT", C_ACC);
     }
     cv_blit(0, 0);
@@ -743,8 +762,8 @@ static void draw_scope(void)
 }
 
 /* ---- the menu (GLO) */
-enum { M_BLOCK, M_CLOCK, M_SINGLE, M_VOICES, M_VEL, M_SAVE, M_LOAD, M_COPY, M_CLRTRK, M_CLRPAT, M_NEW, M_ITEMS };
-static const char *const M_NAME[M_ITEMS] = { "MIDI CHANNELS", "CLOCK", "2ND VOICES", "VOICES", "KEY VELOCITY", "SAVE TO SLOT", "LOAD SLOT",
+enum { M_BLOCK, M_CLOCK, M_COUNT, M_SINGLE, M_VOICES, M_VEL, M_SAVE, M_LOAD, M_COPY, M_CLRTRK, M_CLRPAT, M_NEW, M_ITEMS };
+static const char *const M_NAME[M_ITEMS] = { "MIDI CHANNELS", "CLOCK", "COUNT IN", "2ND VOICES", "VOICES", "KEY VELOCITY", "SAVE TO SLOT", "LOAD SLOT",
                                              "COPY PATTERN TO", "CLEAR TRACK", "CLEAR PATTERN", "NEW PROJECT" };
 #define M_ROWS 10u                            /* the lines the view shows; the menu scrolls to keep m_sel in them */
 static uint32_t m_top, m_sel, m_slot, m_copy, m_armed, m_armed_until;   /* the line; SAVE / LOAD's slot; COPY's target; a line waiting for ENV again */
@@ -756,6 +775,7 @@ static void menu_value(char *s, uint32_t i)
     switch (i) {
     case M_BLOCK: cat(s, BLOCK[set.midi_block & 3u]); break;
     case M_CLOCK: cat(s, set.clock_ext ? "EXTERNAL" : "INTERNAL"); break;
+    case M_COUNT: { static const char *const COUNT[4] = { "OFF", "1 BAR", "2 BARS", "WAIT" }; cat(s, COUNT[set.count_in & 3u]); break; }
     case M_SINGLE: cat(s, set.single ? "OFF" : "ON"); break;
     case M_VOICES: catn(s, set.voices, 2); break;
     case M_VEL: catn(s, set.key_vel, 3); break;
@@ -925,7 +945,8 @@ static void leds(uint32_t lfo)
     uint8_t want[14 + 27];
     uint32_t i;
     for (i = 0; i < sizeof want; i++) want[i] = 0;
-    want[BTN_PLAY] = sq.playing; want[BTN_REC] = (uint8_t)rec_arm; want[BTN_EDIT] = (uint8_t)edit;
+    want[BTN_PLAY] = sq.cue == 1u ? sq.cue_left % SEQ_PPQN >= 3u * SEQ_PPQN / 4u :   /* counting in: a flash a beat */
+                     sq.cue == 2u ? (fm1_ms >> 8) & 1u : sq.playing;                  /* waiting: a blink */ want[BTN_REC] = (uint8_t)rec_arm; want[BTN_EDIT] = (uint8_t)edit;
     want[BTN_SEQ] = view == V_GRID; want[BTN_FX] = view == V_SCOPE; want[BTN_GLO] = view == V_MENU;
     want[BTN_LFO] = view == V_MIXER;
     want[BTN_ARP] = prj.mute[sel];
@@ -944,7 +965,8 @@ static void leds(uint32_t lfo)
  * its first note. A 1: track B's C: 0 patch, 1 level, 2 mute, 3 octave + 8, 4 length, 5 position, 6 notes started.
  * A 2: C: 0 playing, 1 pattern, 2 tempo, 3 swing, 4 voices held, 5 REC, 6 view, 7 EDIT, 8 cursor, 9 MIDI block,
  * 10 external clock, 11 the slot, 12 the pattern queued (255 none), 13 notes cut, 14 selected track, 15 second
- * voices off, 16 key velocity, 17 the solo mask. A 3: slot B holds a project. */
+ * voices off, 16 key velocity, 17 the solo mask, 18 the voice count, 19 the cue (1 counting in, 2 waiting), 20 REC
+ * armed, 21 COUNT IN. A 3: slot B holds a project. */
 static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
 {
     if (a == 0u && b < N_TRACKS && c < SEQ_STEPS) {
@@ -956,9 +978,10 @@ static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
         return c < 7u ? v[c] : 0u;
     }
     if (a == 2u) {
-        const uint32_t v[19] = { sq.playing, sq.pat, seq_bpm(&prj), prj.swing, oplv_used(&eng), sq.rec, view, edit, cur, set.midi_block,
-                                 set.clock_ext, set.slot, sq.next_pat, eng.stolen, sel, set.single, set.key_vel, sq.solo, eng.limit };
-        return c < 19u ? v[c] : 0u;
+        const uint32_t v[22] = { sq.playing, sq.pat, seq_bpm(&prj), prj.swing, oplv_used(&eng), sq.rec, view, edit, cur, set.midi_block,
+                                 set.clock_ext, set.slot, sq.next_pat, eng.stolen, sel, set.single, set.key_vel, sq.solo, eng.limit,
+                                 sq.cue, rec_arm, set.count_in };
+        return c < 22u ? v[c] : 0u;
     }
     if (a == 3u && b < N_SLOTS) return (uint32_t)slot_used(b);
     return 0;
@@ -988,6 +1011,7 @@ static void app_main(void)
     if (set.voices < 9u || set.voices > OPLV_VOICES || set.voices % 3u) set.voices = 9;
     if (set.slot > N_SLOTS) set.slot = 0;
     if (set.key_vel < 1u || set.key_vel > 127u) set.key_vel = 100;
+    if (set.count_in > 3u) set.count_in = 0;
     seq_project_init(&prj);
     if (set.slot && slot_used(set.slot - 1u)) { project_read(set.slot - 1u); project_fix(); }
     else set.slot = 0;
@@ -1039,10 +1063,12 @@ static void app_main(void)
                 chip_off(); seq_stop(&sq);
                 for (t = 0; t < N_TRACKS; t++) oplv_all_off(&eng, t);
                 overload = 0; msg = 0; chip_run = 1;
-            } else
-                ev_post(sq.playing ? EV_STOP : EV_PLAY, 0, 0, 0);
+            } else if (sq.playing || sq.cue) ev_post(EV_STOP, 0, 0, 0);
+            else if (rec_arm) ev_post(EV_PLAY, 0, set.count_in, len_of(sel));   /* a take: one pass of this track */
+            else ev_post(EV_PLAY, 0, 0, 0);
         }
         if (b & (1u << BTN_HOME)) { cur = 0; if (sq.playing) ev_post(EV_PLAY, 0, 0, 0); }
+        if (sq.take_done) { sq.take_done = 0; rec_arm = 0; }   /* a take ended: REC off, the pattern plays on */
 
         /* ---- the tracks */
         if (b & (1u << BTN_ARP)) prj.mute[sel] ^= 1u;
@@ -1057,6 +1083,7 @@ static void app_main(void)
                 switch (m_sel) {
                 case M_BLOCK: set.midi_block = (uint8_t)clampi(set.midi_block + k1, 0, 3); set_dirty = 1; break;
                 case M_CLOCK: set.clock_ext = k1 > 0; set_dirty = 1; break;
+                case M_COUNT: set.count_in = (uint8_t)clampi(set.count_in + k1, 0, 3); set_dirty = 1; break;
                 case M_SINGLE: set.single = k1 < 0; ev_post(EV_SINGLE, 0, set.single, 0); set_dirty = 1; break;
                 case M_VOICES: {                  /* the engine again with the new count: sounding notes stop, the
                                                    * sequencer plays on */
@@ -1144,7 +1171,7 @@ static void app_main(void)
                 key_on[k] = (uint8_t)i; key_trk[k] = (uint8_t)sel;
                 ev_post(EV_ON, sel, i, set.key_vel);
                 if (!sel) last_drum = i;
-                if (edit && view != V_MENU && !(rec_arm && sq.playing)) {
+                if (edit && view != V_MENU && !(rec_arm && (sq.playing || sq.cue))) {
                     seq_step *st = &pat_now()->step[sel][cur];
                     if (!seq_step_count(st) && !st->gate) st->gate = (uint8_t)entry_gate;   /* a fresh step: the gate set last */
                     if (seq_step_has(st, i)) seq_step_remove(st, i); else seq_step_add(st, i, set.key_vel);
@@ -1156,7 +1183,7 @@ static void app_main(void)
 
         /* ---- the settings sector, two seconds after the last change and only while nothing plays: the erase
          * stops the interrupts for about 50 ms */
-        if (set_dirty && !sq.playing && fm1_ms - t_change >= 2000u) { set_dirty = 0; settings_save(&set, sizeof set); }
+        if (set_dirty && !sq.playing && !sq.cue && fm1_ms - t_change >= 2000u) { set_dirty = 0; settings_save(&set, sizeof set); }
         if (fm1_ms - t_batt >= 1000u) { t_batt = fm1_ms; batt_poll(); }
 
         /* ---- the screen: each part has a number made of what it shows, and is drawn again when that changes */
@@ -1170,7 +1197,8 @@ static void app_main(void)
             for (i = 0; i < S_N; i++) shown[i] = ~0u;
         }
 #define SHOW(slot, value, draw) do { uint32_t v_ = (value); if (shown[slot] != v_) { shown[slot] = v_; draw; } } while (0)
-        SHOW(S_HEAD, (uint32_t)(uintptr_t)msg ^ set.slot << 1 ^ (uint32_t)set.clock_ext << 5 ^ rec_arm << 6 ^ edit << 7 ^ overload << 8, draw_header());
+        SHOW(S_HEAD, (uint32_t)(uintptr_t)msg ^ set.slot << 1 ^ (uint32_t)set.clock_ext << 5 ^ rec_arm << 6 ^ edit << 7 ^ overload << 8 ^
+             (uint32_t)sq.cue << 9 ^ (sq.cue_left + SEQ_PPQN - 1u) / SEQ_PPQN << 11, draw_header());
         if (pat_want != sq.pat && sq.next_pat == SEQ_NO_PATTERN) pat_want = sq.pat;   /* (the queued one has started) */
         if (view == V_MAIN) {
             uint32_t h = sel * 131u + sq.pat * 7u + len_of(sel) * 1009u + (edit ? cur + 1u : 0u) * 8191u + (sq.playing ? sq.pos[sel] + 1u : 0u) * 127u + prj.mute[sel];

@@ -50,6 +50,11 @@ typedef struct {
     seq_off_fn off;
     void *ctx;
     uint8_t playing, rec;
+    uint8_t cue;                             /* before a take: 0 none, 1 counting in (cue_left ticks), 2 waiting */
+    uint8_t take;                            /* a take's length in steps: then rec ends and play goes on; 0 none */
+    volatile uint8_t take_done;              /* set when a take ended (rec cleared); the app clears it */
+    uint8_t click[2];                        /* the count-in's notes on track 0: the bar's first beat, the others */
+    uint32_t cue_left;
     uint8_t solo;                            /* bit t: track t soloed; with any set, only soloed tracks start notes */
     uint8_t pat, next_pat;                   /* the pattern playing; the one queued for the next bar, or SEQ_NO_PATTERN */
     uint32_t tick;                           /* ticks since the pattern started */
@@ -68,7 +73,11 @@ void seq_start(seq *s);                      /* from the top; the first step sou
 void seq_continue(seq *s);                   /* from where it stopped */
 void seq_stop(seq *s);                       /* and the notes it holds end */
 void seq_tick(seq *s);                       /* one tick of the clock, 96 a quarter note; nothing while stopped */
-void seq_queue(seq *s, uint32_t pat);        /* that pattern from the next bar (16 steps); at once while stopped */
+void seq_queue(seq *s, uint32_t pat);        /* that pattern when the longest track ends; at once while stopped */
+/* a take (stopped): bars 1, 2 count in that many bars of clicks, SEQ_CUE_WAIT waits for the first recorded note
+ * (or seq_start), 0 starts at once; take: steps after which rec ends and play goes on (0: none) */
+#define SEQ_CUE_WAIT 0xFFu
+void seq_cue(seq *s, uint32_t bars, uint32_t take);
 uint32_t seq_bpm(const seq_project *p);
 void seq_set_bpm(seq_project *p, uint32_t bpm);
 /* live recording (playing, s->rec set): a key down lands on the nearest step, a key up sets that step's gate */
