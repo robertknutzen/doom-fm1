@@ -5,7 +5,8 @@ lines are in [LICENSING.md](LICENSING.md); this file says who did what.
 
 ## Base
 
-- **OPLBOX**, LXXero, https://github.com/LXXero/oplbox: the fork's base. It contributes the OPL2 audio path on the
+- **OPLBOX**, LXXero, https://github.com/LXXero/oplbox: the fork's base, forked at commit `cd008e1`
+  (cd008e19c5e0e6a45779ea57bcb0fb76d74e8ab6, 28 October 2026); this repository's history up to it is LXXero's. It contributes the OPL2 audio path on the
   FM-1 (dbopl reduced to one OPL2 and checked against DOSBox, the resampler, the overload guard, the scope) and the
   flash slots.
 - **Dinghy**, zvenson, https://github.com/zvenson/dinghy: OPLBOX's base, with its wiring (`platform.c`), its host

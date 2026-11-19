@@ -4,8 +4,11 @@ Custom firmware for the M-VAVE FM-1 whose only sound source is an emulated OPL2 
 Doom's GENMIDI lump: 128 melodic patches and 47 percussion patches, on nine voices (up to 18 in the menu), played the way Doom's DMX sound
 library played them. It is a five-track step sequencer and a five-part MIDI sound module.
 
-DOOMed is a fork of [OPLBOX](https://github.com/LXXero/oplbox) (GPL-3.0), which is built on Dinghy, Felucca and
-SLOOP. It keeps their boot path, update loader, USB rescue and installer unchanged.
+DOOMed is a fork of [OPLBOX](https://github.com/LXXero/oplbox) (GPL-3.0) by **LXXero**, forked at commit
+[`cd008e1`](https://github.com/LXXero/oplbox/commit/cd008e19c5e0e6a45779ea57bcb0fb76d74e8ab6) (28 October 2026).
+The history up to that commit is LXXero's work on OPLBOX, kept here as it was. OPLBOX is built on Dinghy, Felucca
+and SLOOP, and DOOMed keeps their boot path, update loader, USB rescue and installer unchanged. Thanks to LXXero
+for OPLBOX, which made DOOMed possible: see [CREDITS.md](CREDITS.md) for everyone else.
 
 **Status: 0.1, not released. It runs on an FM-1:** installed with `tools/fm1_install.py`, playing patterns and MIDI,
 with saving and loading, the voice count and the mixer in use. The host simulator's tests cover the rest.
