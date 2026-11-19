@@ -139,7 +139,8 @@ flashes on each note, and M / S. The selected track is highlighted. A track a so
 | **F3 G3 A3 B3 C4** | mute D 2 3 4 5 |
 | **D4 E4 F4 G4 A4** | solo D 2 3 4 5: with any track soloed, the sequencer plays only soloed tracks (a mute still wins) |
 
-The key LEDs show the mutes and solos, and the keys play no notes while the mixer is open. Levels and mutes are
+The key LEDs show the mutes and solos (a mute key is lit while its track plays and dark when muted, as with LFO
+held and in the song view; a solo key is lit when soloed), and the keys play no notes while the mixer is open. Levels and mutes are
 saved with the project. Solos are not, and a project load clears them. Tap LFO again (or press SEQ, FX or GLO) to
 leave.
 

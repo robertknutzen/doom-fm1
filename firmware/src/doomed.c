@@ -1013,8 +1013,8 @@ static void leds(uint32_t lfo)
     want[BTN_SEQ] = view == V_GRID || view == V_SONG; want[BTN_FX] = view == V_SCOPE; want[BTN_GLO] = view == V_MENU;
     want[BTN_LFO] = view == V_MIXER;
     want[BTN_ARP] = prj.mute[sel];
-    if (view == V_MIXER) { for (i = 0; i < N_TRACKS; i++) { want[14u + WHITE10[i]] = prj.mute[i]; want[14u + WHITE10[5u + i]] = (sq.solo >> i) & 1u; } }
-    else if (lfo) { for (i = 0; i < N_TRACKS; i++) want[14u + WHITE5[i]] = prj.mute[i]; }
+    if (view == V_MIXER) { for (i = 0; i < N_TRACKS; i++) { want[14u + WHITE10[i]] = !prj.mute[i]; want[14u + WHITE10[5u + i]] = (sq.solo >> i) & 1u; } }
+    else if (lfo) { for (i = 0; i < N_TRACKS; i++) want[14u + WHITE5[i]] = !prj.mute[i]; }   /* mute keys: lit plays, dark muted */
     else if (view == V_SONG) { if (song_cur < prj.song_n) for (i = 0; i < N_TRACKS; i++) want[14u + WHITE5[i]] = !((prj.song[song_cur][2] >> i) & 1u); }   /* lit: the track plays in the row */
     else if (edit) {
         const seq_step *st = &pat_now()->step[sel][cur];
