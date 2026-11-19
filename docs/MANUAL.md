@@ -192,7 +192,7 @@ A song is a list of rows. Each row plays one pattern a number of times (its pass
 | **K2** | the row's passes, 1-64. A pass is the pattern's longest track, as for a pattern change |
 | **K3** | SONG or PATTERN mode (the view's top line says which) |
 | **K4** | LOOP (after the last row, the first again) or STOP (play stops after the last row) |
-| **F3 G3 A3 B3 C4** | mute or unmute tracks D 2 3 4 5 on the cursor row (their lights show the row's mutes). The other keys play as usual |
+| **F3 G3 A3 B3 C4** | mute or unmute tracks D 2 3 4 5 on the cursor row (lit: the track plays in that row; dark: muted). The other keys play as usual |
 | **ENV** | add a row after the cursor, a copy of it (in an empty song: the playing pattern, nothing muted) |
 | **SCL** | delete the cursor row |
 

@@ -1015,7 +1015,7 @@ static void leds(uint32_t lfo)
     want[BTN_ARP] = prj.mute[sel];
     if (view == V_MIXER) { for (i = 0; i < N_TRACKS; i++) { want[14u + WHITE10[i]] = prj.mute[i]; want[14u + WHITE10[5u + i]] = (sq.solo >> i) & 1u; } }
     else if (lfo) { for (i = 0; i < N_TRACKS; i++) want[14u + WHITE5[i]] = prj.mute[i]; }
-    else if (view == V_SONG) { if (song_cur < prj.song_n) for (i = 0; i < N_TRACKS; i++) want[14u + WHITE5[i]] = (prj.song[song_cur][2] >> i) & 1u; }
+    else if (view == V_SONG) { if (song_cur < prj.song_n) for (i = 0; i < N_TRACKS; i++) want[14u + WHITE5[i]] = !((prj.song[song_cur][2] >> i) & 1u); }   /* lit: the track plays in the row */
     else if (edit) {
         const seq_step *st = &pat_now()->step[sel][cur];
         for (i = 0; i < 27u; i++) want[14u + i] = (uint8_t)seq_step_has(st, key_note(sel, i));
