@@ -1,0 +1,46 @@
+# tests/run_host.sh: sixteen patterns, 0..F, and six slots. A note on pattern 15 is saved to slot 6 (the last), a new
+# project clears it, and loading slot 6 brings it back. Buttons: 4 ENV 6 EDIT 7 GLO 9 SAVE; encoders: 0 SELECT
+# 2 K1 3 K2. A 0: a step of the pattern shown; A 2 1 the pattern, A 2 11 the slot; A 3 S: slot S used.
+# K2 back from 0 is pattern 15 (F)
+100 enc 3 -1
+150 is 2 0 1 15
+200 btn 6
+250 keys 2
+300 keys 0
+350 save 0 0 0
+350 is 0 0 0 131364
+400 btn 6
+# K2 on from 15 wraps to 0, which is empty; back to 15, the note is there
+450 enc 3 1
+500 is 2 0 1 0
+500 empty 0 0 0
+550 enc 3 -1
+600 is 2 0 1 15
+600 same 0 0 0
+# SAVE, K1 back from slot 1 is slot 6 (the last), SAVE again
+650 btn 9
+700 enc 2 -1
+750 btn 9
+800 is 2 0 11 6
+800 is 3 5 0 1
+800 is 3 0 0 0
+# NEW PROJECT: pattern 0, no slot, pattern 15 empty
+850 enc 0 5
+900 btn 4
+950 btn 4
+1000 is 2 0 11 0
+1000 is 2 0 1 0
+1050 btn 7
+1100 enc 3 -1
+1150 is 2 0 1 15
+1150 empty 0 0 0
+# LOAD slot 6: pattern 15's note again
+1200 btn 9
+1250 enc 0 1
+1300 btn 4
+1350 btn 4
+1400 is 2 0 11 6
+1450 btn 7
+1500 enc 3 -1
+1550 is 2 0 1 15
+1550 same 0 0 0

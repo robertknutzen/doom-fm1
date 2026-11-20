@@ -24,21 +24,20 @@ The first version, forked from OPLBOX at cd008e1.
   frame chosen from the voices; for your own unit, refused by `--release`.
 - Song mode: SEQ twice opens the song, a list of rows, each a pattern, its passes (1-64) and its track mutes
   (on top of the live mutes). K3 there turns SONG mode on (PLAY plays the song), K4 picks LOOP or STOP at the end;
-  K2 elsewhere goes back to PATTERN mode. The song is saved with the project (194 bytes more; the slots stay
-  32 KiB); projects saved before load with an empty song.
+  K2 elsewhere goes back to PATTERN mode. The song is saved with the project (194 bytes more).
 - Takes: PLAY with REC armed counts in 1 or 2 bars on a wood block, or waits for the first note or MIDI Start
   (COUNT IN in the menu: OFF, 1 BAR, 2 BARS, WAIT). After one pass of the selected track, REC turns off and the
   pattern plays on. REC pressed while playing records as before, with no end.
 - USB audio (the FM-1 as a recording device on the computer) takes the mix before the MASTER knob, at full level:
   the knob sets only the jack and the speaker. It used to follow the knob, so a quiet MASTER recorded near silence.
 - A queued pattern starts when the playing pattern's longest track ends, not at the next 16-step bar.
-- Ten project slots: the tenth at 0xD8000, past OPLBOX's nine.
-- Ten patterns a project, numbered 0-9 (one digit on the bar). Projects saved with eight load as patterns 0-7,
-  with 8 and 9 empty, and save as ten.
-- The sequencer: five tracks, 64 steps, ten patterns, ten project slots (nine at OPLBOX's slot addresses).
+- Sixteen patterns a project, numbered 0-F (one hex digit on the bar, the menu and the song), and six project
+  slots of 48 KiB in 0x98000..0xE0000 (OPLBOX's song slots and the 32 KiB after them). Saving is silent for about
+  0.6 s. Projects saved before (ten or eight patterns, 32 KiB slots) are not read: their slots show EMPTY.
+- The sequencer: five tracks, 64 steps, sixteen patterns, six project slots.
 - MIDI in over USB and the TRS jack (Dinghy 0.4's reader), channel blocks, MIDI clock.
 - The status bar and face, drawn in `tools/gen_art.py`.
-- Package identity `FM-1_95N` (a private build, not on the hub), settings magic `DMED`, slot magic `DMPJ`. OPLBOX's settings and songs
+- Package identity `FM-1_95N` (a private build, not on the hub), settings magic `DMED`, slot magic `DMPG`. OPLBOX's settings and songs
   are not read, and stay in flash until overwritten.
 
 OPLBOX's own history is in its repository, https://github.com/LXXero/oplbox, and in this repository's git log

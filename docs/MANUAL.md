@@ -60,8 +60,8 @@ its notes. **K1** sets the tempo, **K4** the swing, and **HOME** goes back to st
 <img src="img/start-07-save-menu.png" width="240" alt="SAVE TO SLOT 1 EMPTY"> <img src="img/start-08-saved.png" width="240" alt="PROJECT SAVED, slot 1 USED">
 
 1. Press **SAVE**. This only opens the menu at `SAVE TO SLOT`.
-2. Turn **K1** to pick a slot, 1–10.
-3. Press **SAVE** again to save. The sound stops for about half a second, and the top line reads `PROJECT SAVED`.
+2. Turn **K1** to pick a slot, 1–6.
+3. Press **SAVE** again to save. The sound stops for about 0.6 seconds, and the top line reads `PROJECT SAVED`.
    SAVE overwrites a slot that's `USED` without asking. **ENV** saves too, but over a used slot it asks
    `ENV: SURE?` first and needs a second ENV within three seconds.
 
@@ -122,7 +122,7 @@ The rest of this manual goes through each part in detail.
 | **PRESETS** | the track's patch, 0-127 (not on the drums) |
 | **ALGO** | the track's level |
 | **K1** | tempo, 30-300 BPM |
-| **K2** | pattern 0-9: queued while playing, it starts when the playing pattern's longest track ends (a 32-step track: after 32 steps); immediate while stopped. Patterns count from 0, as in a tracker; a project starts on pattern 0. In SONG mode it switches back to PATTERN mode |
+| **K2** | pattern 0-F (sixteen, one hex digit): queued while playing, it starts when the playing pattern's longest track ends (a 32-step track: after 32 steps); immediate while stopped. Patterns count from 0, as in a tracker; a project starts on pattern 0. In SONG mode it switches back to PATTERN mode |
 | **K3** | the selected track's length, 1-64 steps |
 | **K4** | swing, 50-75 % |
 | **MASTER** | volume |
@@ -189,7 +189,7 @@ A song is a list of rows. Each row plays one pattern a number of times (its pass
 | | |
 | --- | --- |
 | **SELECT** | the cursor row |
-| **K1** | the row's pattern, 0-9 |
+| **K1** | the row's pattern, 0-F |
 | **K2** | the row's passes, 1-64. A pass is the pattern's longest track, as for a pattern change |
 | **K3** | SONG or PATTERN mode (the view's top line says which) |
 | **K4** | LOOP (after the last row, the first again) or STOP (play stops after the last row) |
@@ -224,7 +224,7 @@ seconds.
 | 2ND VOICES | ON: double-voice instruments use two voices, as in Doom. OFF: one, so more notes fit |
 | VOICES | 9, 12, 15 or 18. Nine is Doom on an OPL2 (a Sound Blaster); more run a second OPL2, as Doom's OPL3 mode had 18. More voices cost CPU while they sound: watch the CPU figure (keep it under 85 %). Changing it stops the notes that sound; the pattern plays on |
 | KEY VELOCITY | the panel keys' velocity |
-| SAVE TO SLOT | K1 picks the slot (1-10). Saving stops the sequencer and is silent for about half a second |
+| SAVE TO SLOT | K1 picks the slot (1-6). Saving stops the sequencer and is silent for about 0.6 seconds |
 | LOAD SLOT | the slot's project replaces the current one |
 | COPY PATTERN TO | the playing pattern onto another |
 | CLEAR TRACK / CLEAR PATTERN | the selected track in this pattern / every track in this pattern |

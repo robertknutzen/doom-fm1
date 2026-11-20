@@ -21,7 +21,7 @@ static uint8_t recovery_active;
 
 #define PKG_FL 0x400u                               /* flash.bin's offset in the package */
 #define APP_HI 0x93000u                             /* flash.bin's size: the FM-1's app area end */
-#define SLOT_LO 0x98000u                            /* the 9 project slots (doomed.c SLOT_BASE; OPLBOX's song slots) */
+#define SLOT_LO 0x98000u                            /* the 6 project slots (doomed.c SLOT_BASE; OPLBOX's song slots and on) */
 #define SLOT_HI 0xE0000u
 #define SETTINGS_AT 0xFC000u                        /* platform.c */
 

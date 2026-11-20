@@ -182,7 +182,7 @@ drops out. `doomed.c` saves 2 s after the last change, once all voices are silen
 
 The build prints what you use and fails above the limits.
 
-Flash (1 MiB) as Dinghy 0.3 lays it out (DOOMed keeps its 9 project slots at 0x98000, where OPLBOX keeps its songs: `SLOT_BASE` in `doomed.c`): the app, the update staging area (0xE0000, the platform's) and the settings
+Flash (1 MiB) as Dinghy 0.3 lays it out (DOOMed keeps its 6 project slots of 48 KiB in 0x98000..0xE0000, where OPLBOX keeps its songs: `SLOT_BASE` in `doomed.c`): the app, the update staging area (0xE0000, the platform's) and the settings
 sector (0xFC000). The other firmwares of the family keep their data in 0x97000..0xFBFFF; a new firmware simply
 finds its own magic missing and starts fresh. To store more (samples, patterns), widen `FL_RANGE_OK` in
 platform.c to the range you pick: it is the guard that keeps a bug from erasing anything else.

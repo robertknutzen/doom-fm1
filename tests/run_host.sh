@@ -83,22 +83,12 @@ echo "script_rec: $(grep -c ': ok$' build/host/rec.txt) checks passed (count-in,
 HOST_SHOTS=1150,5200 build/host/doomed build/host/song tests/script_song.txt > build/host/song.txt || {
   grep FAIL build/host/song.txt >&2; echo "FAIL: tests/script_song.txt" >&2; exit 1; }
 echo "script_song: $(grep -c ': ok$' build/host/song.txt) checks passed (rows, mutes, STOP / LOOP, save / load)"
-# projects saved before: slot 2 with eight patterns (before there were ten), slot 3 with ten and no song (before
-# songs), both made from script_seq's slot 1
-python3 - build/host/slots/slot1.dmp build/host/slots/slot2.dmp build/host/slots/slot3.dmp <<'PY'
-import struct, sys, zlib
-d = open(sys.argv[1], "rb").read()
-n = struct.unpack("<I", d[4:8])[0]
-ten = n - (2 + 64 * 3)                   # the song: its row count, LOOP, 64 rows of 3 bytes, last
-pat = (ten - 24) // 10                   # ten patterns and 24 bytes of settings after them
-def write(path, body):
-    open(path, "wb").write(d[:4] + struct.pack("<III", len(body), zlib.crc32(body), 1) + body)
-write(sys.argv[2], d[16:16 + 8 * pat] + d[16 + 10 * pat:16 + ten])
-write(sys.argv[3], d[16:16 + ten])
-PY
-HOST_SLOTS=build/host/slots/slot build/host/doomed build/host/old tests/script_oldslot.txt > build/host/old.txt || {
-  grep FAIL build/host/old.txt >&2; echo "FAIL: tests/script_oldslot.txt" >&2; exit 1; }
-echo "script_oldslot: $(grep -c ': ok$' build/host/old.txt) checks passed (projects with eight patterns, and with no song, load)"
+# sixteen patterns (tests/script_patterns.txt): K2 reaches 15 and wraps, a note on pattern 15 saved to slot 6 (the
+# last) and loaded back
+rm -rf build/host/pats && mkdir -p build/host/pats
+HOST_SLOTS=build/host/pats/slot build/host/doomed build/host/pats/p tests/script_patterns.txt > build/host/pats.txt || {
+  grep FAIL build/host/pats.txt >&2; echo "FAIL: tests/script_patterns.txt" >&2; exit 1; }
+echo "script_patterns: $(grep -c ': ok$' build/host/pats.txt) checks passed (patterns 0..F, slot 6 saved and loaded)"
 # the manual's Getting started (tests/script_start.txt): a beat and a riff entered, played, saved and loaded back.
 # tools/manual_shots.sh takes its screenshots from the same script
 rm -rf build/host/start && mkdir -p build/host/start

@@ -20,7 +20,7 @@ with saving and loading, the voice count and the mixer in use. The host simulato
 - **Five tracks.** D is the drum track: the 47 percussion patches on keys 35 to 81. Tracks 2 to 5 are melodic,
   each with one of the 128 patches, a level and an octave.
 - **Sequencer.** 64 steps per track, each track with its own length, so tracks of different lengths drift against
-  each other. A step holds up to four notes and a gate length. There are 10 patterns per project (0-9), swing, mutes, step
+  each other. A step holds up to four notes and a gate length. There are 16 patterns per project (0-F), swing, mutes, step
   entry and live recording, and takes counted in by a metronome or started by your first note or MIDI Start.
   A song chains patterns, each row with its passes and its own track mutes.
   Ten projects fit in the flash slots.

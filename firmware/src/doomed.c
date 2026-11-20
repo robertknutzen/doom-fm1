@@ -5,8 +5,8 @@
  * Instruments) / SLOOP (isod89), GPL-3.0. OPL core: DOSBox's dbopl (GPL-2+), as OPLBOX reduced it to one OPL2.
  * Voice engine after Chocolate Doom's i_oplmusic.c (GPL-2+): oplvoice.c.
  *
- * Five tracks: D the drums (the percussion bank, keys 35..81), 2..5 melodic. A project is 10 patterns of up to 64
- * steps a track; ten projects fit the flash slots.
+ * Five tracks: D the drums (the percussion bank, keys 35..81), 2..5 melodic. A project is 16 patterns (0..F) of up to 64
+ * steps a track; six projects fit the flash slots.
  *
  *   PLAY           start from the top / stop      HOME     back to the first step (EDIT: the cursor too)
  *   REC            record what the keys and MIDI play into the pattern, while it plays (the LED says armed). PLAY
@@ -59,10 +59,9 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
 #endif
 #include "oplvoice.c"                         /* notes -> OPL2 registers, as Doom's sound library wrote them (GPL-2+) */
 #include "seq.c"                              /* the step sequencer */
-#include <stddef.h>                           /* offsetof */
 
 #define N_TRACKS SEQ_TRACKS
-static seq_project prj __attribute__((section(".pool")));   /* the project being played and edited (23 KB) */
+static seq_project prj __attribute__((section(".pool")));   /* the project being played and edited (46 KB) */
 static struct { uint8_t ver, midi_block, clock_ext, single, slot, key_vel, voices, count_in; } set = { 1, 0, 0, 0, 0, 100, 9, 0 };
 /* voices: 9, 12, 15 or 18 (a byte that was padding: settings from before it read 0, which is 9). count_in: REC's
  * take, 0 at once, 1 or 2 bars of clicks, 3 waiting for a note or MIDI Start (the last padding byte); its bit 7 is
@@ -397,21 +396,21 @@ static void project_apply(void)               /* (ISR off) the chip and the engi
     tick_acc = 0; ext_left = 0; spt_bpm = 0;
 }
 
-/* ---- the project slots: 10 x 32 KiB at 0x98000, where OPLBOX keeps its songs (nine), and the 32 KiB after them
- * (0xD8000..0xE0000), all in the data area platform.c's FL_RANGE_OK allows and the update loader keeps.
- * [magic "DMPJ"][length][crc32][version] then the project; a slot OPLBOX wrote has another magic and reads as empty
- * until a project is saved over it. Saving erases eight sectors with the interrupts off (about 0.4 s of silence),
- * so the sequencer is stopped first. */
-#define N_SLOTS 10u
+/* ---- the project slots: 6 x 48 KiB at 0x98000..0xE0000 (where OPLBOX keeps its songs, and the 32 KiB after them),
+ * all in the data area platform.c's FL_RANGE_OK allows and the update loader keeps.
+ * [magic "DMPG"][length][crc32][version] then the project; a slot with another magic (OPLBOX's, or DOOMed's 10 x
+ * 32 KiB slots of ten patterns, "DMPJ") reads as empty until a project is saved over it. Saving erases twelve sectors
+ * with the interrupts off (about 0.6 s of silence), so the sequencer is stopped first. */
+#define N_SLOTS 6u
 #define SLOT_BASE 0x98000u
-#define SLOT_SIZE 0x8000u
-#define SLOT_MAGIC 0x4A504D44u                /* "DMPJ" */
+#define SLOT_SIZE 0xC000u
+#define SLOT_MAGIC 0x47504D44u                /* "DMPG": sixteen patterns */
 #define SLOT_HDR 16u
 static uint8_t slot_buf[SLOT_SIZE] __attribute__((section(".pool")));   /* a project's bytes on the way to flash */
 #ifdef DINGHY_HOST
 static uint8_t host_flash[N_SLOTS][SLOT_SIZE];
 static const uint8_t *slot_ptr(uint32_t i) { return host_flash[i]; }
-static char *host_slot_name(char *name, uint32_t i)   /* HOST_SLOTS=prefix: the slots are files prefix1.dmp .. prefix9.dmp */
+static char *host_slot_name(char *name, uint32_t i)   /* HOST_SLOTS=prefix: the slots are files prefix1.dmp .. prefix6.dmp */
 {
     const char *pre = getenv("HOST_SLOTS");
     if (!pre) return 0;
@@ -455,28 +454,17 @@ static int slot_program(uint32_t i, const uint8_t *src, uint32_t n)
 static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static void wr32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 
-/* projects saved before: with no song (ten patterns, up to pad), and before there were ten patterns (eight, then the
- * same fields after them). The project is bytes only, so its layout is the same everywhere */
-#define PRJ_OLD_PATTERNS 8u
-#define PRJ_TEN_SIZE offsetof(seq_project, song_n)                       /* .. pad: no song */
-#define PRJ_TAIL (PRJ_TEN_SIZE - SEQ_PATTERNS * sizeof(seq_pattern))       /* prog .. pad */
-#define PRJ_OLD_SIZE (PRJ_OLD_PATTERNS * sizeof(seq_pattern) + PRJ_TAIL)
-typedef char prj_fits_a_slot[SLOT_HDR + sizeof prj <= SLOT_SIZE ? 1 : -1];   /* with the song: 29 068 of 32 752 B */
-static int slot_used(uint32_t i)              /* a project is in slot i: today's, one with no song, one of eight patterns */
+/* The project is bytes only, so its layout is the same everywhere */
+typedef char prj_fits_a_slot[SLOT_HDR + sizeof prj <= SLOT_SIZE ? 1 : -1];   /* 46 376 of 49 136 B */
+static int slot_used(uint32_t i)              /* a project is in slot i */
 {
     const uint8_t *p = slot_ptr(i);
     uint32_t n = rd32(p + 4);
-    return rd32(p) == SLOT_MAGIC && (n == sizeof prj || n == PRJ_TEN_SIZE || n == PRJ_OLD_SIZE) && crc32(p + SLOT_HDR, n) == rd32(p + 8);
+    return rd32(p) == SLOT_MAGIC && n == sizeof prj && crc32(p + SLOT_HDR, n) == rd32(p + 8);
 }
-static void project_read(uint32_t i)          /* (slot_used) into prj; no song: an empty one; eight patterns: 8, 9 empty */
+static void project_read(uint32_t i)          /* (slot_used) into prj */
 {
-    const uint8_t *p = slot_ptr(i) + SLOT_HDR;
-    uint32_t n = rd32(slot_ptr(i) + 4);
-    if (n == sizeof prj) { memcpy(&prj, p, sizeof prj); return; }
-    seq_project_init(&prj);
-    if (n == PRJ_TEN_SIZE) { memcpy(&prj, p, PRJ_TEN_SIZE); return; }
-    memcpy(prj.pat, p, PRJ_OLD_PATTERNS * sizeof(seq_pattern));
-    memcpy((uint8_t *)&prj + SEQ_PATTERNS * sizeof(seq_pattern), p + PRJ_OLD_PATTERNS * sizeof(seq_pattern), PRJ_TAIL);
+    memcpy(&prj, slot_ptr(i) + SLOT_HDR, sizeof prj);
 }
 static int project_save(uint32_t i)
 {
@@ -532,6 +520,8 @@ static char *catu(char *d, uint32_t v)        /* decimal, no padding */
     uint32_t n = v >= 100u ? 3u : v >= 10u ? 2u : 1u;
     return catn(d, v, n);
 }
+static char hexc(uint32_t v) { return (char)(v < 10u ? '0' + v : 'A' + v - 10u); }   /* a pattern: one hex digit */
+static char *cath(char *d, uint32_t v) { d[0] = hexc(v); d[1] = 0; return d + 1; }
 static char *catmax(char *d, const char *s, uint32_t max) { while (*s && max--) *d++ = *s++; *d = 0; return d; }
 
 static void cv_sprite(int32_t x, int32_t y, uint32_t w, uint32_t h, const uint8_t *px, const uint16_t *palette)
@@ -557,11 +547,11 @@ static int32_t cv_tiny(int32_t x, int32_t y, const char *s, uint16_t c)   /* the
     }
     return x;
 }
-static void cv_number(int32_t x, int32_t y, int32_t v, uint32_t places)   /* the bar's numerals, right-aligned; v < 0: dashes */
+static void cv_number(int32_t x, int32_t y, int32_t v, uint32_t places, uint32_t base)   /* the bar's numerals, right-aligned; v < 0: dashes */
 {
     uint32_t i, d[4], n = 0, u = (uint32_t)v;
     if (v < 0) { for (i = 0; i < places; i++) cv_sprite(x + (int32_t)(i * (DIGIT_W + 2u)), y, DIGIT_W, DIGIT_H, DIGIT_PX[DIGIT_MINUS], DIGIT_PAL); return; }
-    do { d[n++] = u % 10u; u /= 10u; } while (u && n < places);
+    do { d[n++] = u % base; u /= base; } while (u && n < places);
     for (i = 0; i < n; i++)
         cv_sprite(x + (int32_t)((places - 1u - i) * (DIGIT_W + 2u)), y, DIGIT_W, DIGIT_H, DIGIT_PX[d[i]], DIGIT_PAL);
 }
@@ -803,9 +793,9 @@ static void menu_value(char *s, uint32_t i)
     case M_VOICES: catn(s, set.voices, 2); break;
     case M_VEL: catn(s, set.key_vel, 3); break;
     case M_SAVE: case M_LOAD: p = catu(s, m_slot + 1u); cat(p, slot_used(m_slot) ? " USED" : " EMPTY"); break;
-    case M_COPY: catn(s, m_copy, 1); break;
+    case M_COPY: cath(s, m_copy); break;
     case M_CLRTRK: s[0] = sel ? (char)('1' + sel) : 'D'; s[1] = 0; break;
-    case M_CLRPAT: catn(s, sq.pat, 1); break;
+    case M_CLRPAT: cath(s, sq.pat); break;
     default: break;
     }
 }
@@ -845,7 +835,7 @@ static void draw_song_row(uint32_t i, uint32_t row)   /* song row i (i == song_n
         if (playing) cv_text(1, 0, &FONT_S, ">", C_WHITE);
         catn(s, i + 1u, 2);
         cv_text(10, 0, &FONT_S, s, on ? C_TXT : C_MUTE);
-        p = cat(s, "PAT "); catu(p, r[0]);
+        p = cat(s, "PAT "); cath(p, r[0]);
         cv_text(36, 0, &FONT_S, s, on ? C_ACC : C_TXT);
         p = cat(s, "x"); catu(p, r[1]);
         cv_text(92, 0, &FONT_S, s, on ? C_ACC : C_TXT);
@@ -880,12 +870,12 @@ static void draw_bar_frame(void)
     cv_tiny(16, 37, "TEMPO", C_LABEL); cv_tiny(65, 37, "PAT", C_LABEL); cv_tiny(154, 37, "VOICES", C_LABEL); cv_tiny(206, 37, "STEP", C_LABEL);
     cv_blit(0, BAR_Y);
 }
-static void draw_bar_tempo(int32_t bpm) { cv_begin(50, 26, C_BLACK); cv_number(2, 2, bpm, 3); cv_blit(6, BAR_Y + 6u); }
+static void draw_bar_tempo(int32_t bpm) { cv_begin(50, 26, C_BLACK); cv_number(2, 2, bpm, 3, 10); cv_blit(6, BAR_Y + 6u); }
 static void draw_bar_pat(uint32_t pat, uint32_t next)   /* the pattern; one queued shows small beside it */
 {
-    char s[2] = { (char)('0' + next), 0 };   /* patterns 0..9 */
+    char s[2] = { hexc(next), 0 };            /* patterns 0..F */
     cv_begin(24, 26, C_BLACK);
-    cv_number(next < SEQ_PATTERNS ? 1 : 5, 2, (int32_t)pat, 1);
+    cv_number(next < SEQ_PATTERNS ? 1 : 5, 2, (int32_t)pat, 1, 16);
     if (next < SEQ_PATTERNS) cv_tiny(17, 17, s, C_ACC);
     cv_blit(62, BAR_Y + 6u);
 }
@@ -941,7 +931,7 @@ static void draw_bar_voices(uint32_t held, uint32_t ringing, uint32_t n)   /* bi
     }
     cv_blit(148, BAR_Y + 6u);
 }
-static void draw_bar_step(uint32_t step) { cv_begin(32, 26, C_BLACK); cv_number(1, 2, (int32_t)step, 2); cv_blit(202, BAR_Y + 6u); }
+static void draw_bar_step(uint32_t step) { cv_begin(32, 26, C_BLACK); cv_number(1, 2, (int32_t)step, 2, 10); cv_blit(202, BAR_Y + 6u); }
 /* the bar's bottom lines: the CPU load; then the track's length and the swing, or in EDIT the cursor step's gate
  * (quarter steps) and velocity (vel 0: the step is empty, "VEL -") */
 static void draw_bar_info(uint32_t cpu, uint32_t len, uint32_t swing, uint32_t edit_on, uint32_t gate, uint32_t vel)
