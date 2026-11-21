@@ -37,6 +37,11 @@ The first version, forked from OPLBOX at cd008e1.
 - The sequencer: five tracks, 64 steps, sixteen patterns, six project slots.
 - MIDI in over USB and the TRS jack (Dinghy 0.4's reader), channel blocks, MIDI clock.
 - The status bar and face, drawn in `tools/gen_art.py`.
+- `SFX=path` in the build: 26 of Doom's sound effects from a WAD (`tools/doomsfx.py`) on the drum track from key 82,
+  the `FX` window after `W3`, and from MIDI channel 10. One-shots to their end, eight at once, the same sound
+  restarting its voice; velocity times the drum level. id's sounds are for your own unit; Freedoom's
+  (`tools/get_genmidi.sh` now keeps `freedoom1.wad` in `.cache/freedoom/`) are BSD and a `--release` may carry them.
+  Tested by `tests/script_sfx.txt`.
 - Package identity `FM-1_95N` (a private build, not on the hub), settings magic `DMED`, slot magic `DMPG`. OPLBOX's settings and songs
   are not read, and stay in flash until overwritten.
 

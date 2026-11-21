@@ -5,7 +5,7 @@
  * Instruments) / SLOOP (isod89), GPL-3.0. OPL core: DOSBox's dbopl (GPL-2+), as OPLBOX reduced it to one OPL2.
  * Voice engine after Chocolate Doom's i_oplmusic.c (GPL-2+): oplvoice.c.
  *
- * Five tracks: D the drums (the percussion bank, keys 35..81), 2..5 melodic. A project is 16 patterns (0..F) of up to 64
+ * Five tracks: D the drums (the percussion bank, keys 35..81; built with SFX=, Doom's sound effects from 82), 2..5 melodic. A project is 16 patterns (0..F) of up to 64
  * steps a track; six projects fit the flash slots.
  *
  *   PLAY           start from the top / stop      HOME     back to the first step (EDIT: the cursor too)
@@ -20,7 +20,7 @@
  *   ARP            mute / unmute the selected track; LFO held: the keys F3 G3 A3 B3 C4 mute tracks D 2 3 4 5
  *   LFO tapped     the mixer: a fader a track; K1..K4 the levels of tracks 2..5, ALGO the selected one's; the keys
  *                  F3 G3 A3 B3 C4 mute D 2 3 4 5, D4 E4 F4 G4 A4 solo them (the key LEDs show which)
- *   OCT- OCT+      the keys' octave on the selected track (the drums: which 27 of the 47 keys)
+ *   OCT- OCT+      the keys' octave on the selected track (the drums: which 27 of the 47 keys; then FX, the sounds)
  *   SELECT         the track                      PRESETS  its patch            ALGO   its level
  *   K1             tempo 30..300                  K2       pattern 0..9 (playing: after its longest track)
  *   K3             the track's length 1..64       K4       swing 50..75 %
@@ -49,6 +49,9 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
 #endif
 #include "genmidi.h"                          /* the instrument bank: build/gen/, from the GENMIDI the build was given */
 #include "art.h"                              /* the status bar's sprites: build/gen/, drawn by tools/gen_art.py */
+#ifdef DOOMSFX
+#include "doomsfx.h"                          /* build SFX=path: sound effects from a WAD (tools/doomsfx.py) */
+#endif
 #ifdef DOOMFACE
 #include "doomface.h"                         /* build FACE=path: Doom's face from your WAD (tools/doomface.py) */
 #define DOOMFACE_BOX_Y 1                      /* the face's box in the bar: the bar's full height for Doom's face */
@@ -107,6 +110,59 @@ static volatile uint32_t ui_poke;             /* the ISR changed something the s
 #ifdef DINGHY_HOST
 static uint32_t host_notes[N_TRACKS];         /* notes started per track, for tests/host.c's checks */
 #endif
+/* ---- Doom's sound effects (build SFX=path): the drum track's keys from 82 play them, one-shots to their end, as the
+ * game plays them: 8-bit at 11 025 Hz, each sample held for four of the DAC's (11 025 x 4 = 44 100), no
+ * interpolation. The audio ISR owns the voices; a sound started again restarts its voice (a pistol fired fast does
+ * not pile up), else a free voice, else the oldest. Loudness: the note's velocity times the drum track's level when
+ * it starts. Cost: nothing while none plays; a load, a multiply and an add per playing voice per sample. */
+#define SFX_KEY 82u                           /* the first sound's key: GENMIDI's percussion ends at 81 */
+#ifdef DOOMSFX
+#define SFX_VOICES 8u
+#define SFX_SHIFT 10                          /* full scale at velocity and level 127 would be >> 6. 10: measured on the device
+                                              * over USB audio, the sounds sit level with the GENMIDI drums at the same
+                                              * velocity (at 7 they were 18 dB louder: median -22 against -40 dBFS) */
+#define DRUM_WINDOWS 4                        /* W1..W3 the percussion bank, then FX */
+static struct { const int8_t *p; uint32_t pos, len, gain, sound, age; } sfx[SFX_VOICES];   /* len 0: free */
+static uint32_t sfx_mask, sfx_age;            /* bit v: voice v plays */
+static int sfx_key(uint32_t n) { return n >= SFX_KEY && n - SFX_KEY < DOOMSFX_N && SFX_LEN[n - SFX_KEY] != 0; }
+static void sfx_on(uint32_t i, uint32_t vel)  /* (ISR) */
+{
+    uint32_t v, pick = SFX_VOICES, oldest = 0;
+    for (v = 0; v < SFX_VOICES; v++) if (sfx[v].len && sfx[v].sound == i) { pick = v; break; }
+    if (pick == SFX_VOICES) for (v = 0; v < SFX_VOICES; v++) if (!sfx[v].len) { pick = v; break; }
+    if (pick == SFX_VOICES) for (v = pick = 0; v < SFX_VOICES; v++) if (sfx_age - sfx[v].age > oldest) { oldest = sfx_age - sfx[v].age; pick = v; }
+    sfx[pick].p = SFX_PCM + SFX_AT[i];
+    sfx[pick].pos = 0; sfx[pick].len = SFX_LEN[i] << 2;
+    sfx[pick].gain = vel * prj.level[0];
+    sfx[pick].sound = i; sfx[pick].age = ++sfx_age;
+    sfx_mask |= 1u << pick;
+}
+static void sfx_stop(void) { uint32_t v; for (v = 0; v < SFX_VOICES; v++) sfx[v].len = 0; sfx_mask = 0; }
+static inline int32_t sfx_mix(void)           /* (ISR) the next DAC sample of the voices playing */
+{
+    int32_t s = 0;
+    uint32_t v, m = sfx_mask;
+    for (v = 0; m; v++, m >>= 1) {
+        if (!(m & 1u)) continue;
+        s += sfx[v].p[sfx[v].pos >> 2] * (int32_t)sfx[v].gain;
+        if (++sfx[v].pos >= sfx[v].len) { sfx[v].len = 0; sfx_mask &= ~(1u << v); }
+    }
+    return s >> SFX_SHIFT;
+}
+#else
+#define DRUM_WINDOWS 3
+static int sfx_key(uint32_t n) { (void)n; return 0; }
+static void sfx_on(uint32_t i, uint32_t vel) { (void)i; (void)vel; }
+static void sfx_stop(void) { }
+#endif
+static void part_on(uint32_t t, uint32_t n, uint32_t v)    /* (ISR) a note to the FM voices or a sound */
+{
+    if (!t && n >= SFX_KEY) { if (sfx_key(n)) sfx_on(n - SFX_KEY, v); return; }
+    oplv_note_on(&eng, t, n, v);
+}
+static void part_off(uint32_t t, uint32_t n) { if (t || n < SFX_KEY) oplv_note_off(&eng, t, n); }   /* sounds play out */
+static void part_all_off(uint32_t t) { oplv_all_off(&eng, t); if (!t) sfx_stop(); }
+
 static void eng_write(void *ctx, uint16_t reg, uint8_t val) { (void)ctx; dbopl2_write(&chip[(reg >> 8) & 1u], reg & 0xFFu, val); }
 static void hit(uint32_t t)
 {
@@ -115,8 +171,8 @@ static void hit(uint32_t t)
     host_notes[t]++;
 #endif
 }
-static void sq_on(void *ctx, uint32_t t, uint32_t n, uint32_t v) { (void)ctx; oplv_note_on(&eng, t, n, v); hit(t); }
-static void sq_off(void *ctx, uint32_t t, uint32_t n) { (void)ctx; oplv_note_off(&eng, t, n); }
+static void sq_on(void *ctx, uint32_t t, uint32_t n, uint32_t v) { (void)ctx; part_on(t, n, v); hit(t); }
+static void sq_off(void *ctx, uint32_t t, uint32_t n) { (void)ctx; part_off(t, n); }
 
 /* the clock: 96 ticks a quarter note. Internal: counted in native samples from the tempo, so a tick falls on its
  * sample. External: every MIDI clock (24 a quarter) is four ticks, the first at once, the other three spread over
@@ -146,15 +202,15 @@ static void play(uint32_t count, uint32_t take)
 
 static void note_in(uint32_t t, uint32_t n, uint32_t v)   /* (ISR) a key or a MIDI note on track t */
 {
-    if (!t && (n < OPLV_PERC_LO || n > OPLV_PERC_HI)) return;
-    oplv_note_on(&eng, t, n, v);
+    if (!t && (n < OPLV_PERC_LO || (n > OPLV_PERC_HI && !sfx_key(n)))) return;
+    part_on(t, n, v);
     if (sq.cue == 2u && sq.rec) { tick_acc = 0; ext_left = 0; }   /* waiting: this note starts the take */
     seq_rec_on(&sq, t, n, v);
     hit(t);
 }
 static void note_out(uint32_t t, uint32_t n)
 {
-    oplv_note_off(&eng, t, n);
+    part_off(t, n);
     seq_rec_off(&sq, t, n);
 }
 
@@ -175,7 +231,7 @@ static void midi_in(void)                     /* (ISR) everything that has come 
     while ((src = midi_get(&st, &d1, &d2)) != 0) {
         int32_t t;
         if (src < 0) {                        /* the ring overflowed: note-offs may be among what was lost */
-            for (t = 0; t < (int32_t)N_TRACKS; t++) oplv_all_off(&eng, (uint32_t)t);
+            for (t = 0; t < (int32_t)N_TRACKS; t++) part_all_off((uint32_t)t);
             continue;
         }
         if (st >= 0xF8u) {
@@ -211,7 +267,7 @@ static void midi_in(void)                     /* (ISR) everything that has come 
         case 0x80: note_out((uint32_t)t, d1); break;
         case 0xB0:
             if (d1 == 7u) { prj.level[t] = d2; oplv_volume(&eng, (uint32_t)t, d2); ui_poke = 1; }
-            else if (d1 == 120u || d1 == 123u) oplv_all_off(&eng, (uint32_t)t);
+            else if (d1 == 120u || d1 == 123u) part_all_off((uint32_t)t);
             break;
         case 0xC0:
             if (t) { prj.prog[t] = d1; oplv_program(&eng, (uint32_t)t, d1); ui_poke = 1; }
@@ -243,7 +299,7 @@ static void ev_run(uint32_t e)                /* (ISR) */
     case EV_OFF: note_out(part, a); break;
     case EV_PROG: oplv_program(&eng, part, a); break;
     case EV_VOL: oplv_volume(&eng, part, a); break;
-    case EV_ALLOFF: oplv_all_off(&eng, part); break;
+    case EV_ALLOFF: part_all_off(part); break;
     case EV_PLAY: play(a, b); break;
     case EV_STOP: transport(0); break;
     case EV_PAT: seq_queue(&sq, a); break;
@@ -319,6 +375,9 @@ static void app_audio(int32_t *out, uint32_t n)
             s_cur = next_native();
         }
         s = s_prev + (((s_cur - s_prev) * (int32_t)rs_phase) >> 16);   /* unity: the OPL's full scale is the DAC's */
+#ifdef DOOMSFX
+        if (sfx_mask) s += sfx_mix();
+#endif
         if (s > 32767) s = 32767; else if (s < -32768) s = -32768;
         out[2u * i] += s;
         out[2u * i + 1u] += s;
@@ -344,6 +403,7 @@ static void chip_off(void)                    /* main takes the chip: the ISR th
 {
     chip_run = 0;
     fm1_delay_ms(7);
+    sfx_stop();
 }
 
 static void project_fix(void)                 /* a project from flash: every field into its range */
@@ -354,7 +414,7 @@ static void project_fix(void)                 /* a project from flash: every fie
             if (prj.pat[k].len[t] < 1u || prj.pat[k].len[t] > SEQ_STEPS) prj.pat[k].len[t] = 16;
     for (t = 0; t < N_TRACKS; t++) {
         prj.prog[t] &= 127u; prj.level[t] &= 127u; prj.mute[t] &= 1u;
-        if (prj.oct[t] < (t ? -3 : 0) || prj.oct[t] > (t ? 3 : 2)) prj.oct[t] = 0;
+        if (prj.oct[t] < (t ? -3 : 0) || prj.oct[t] > (t ? 3 : DRUM_WINDOWS - 1)) prj.oct[t] = 0;
     }
     seq_set_bpm(&prj, seq_bpm(&prj));
     if (prj.swing < 50u || prj.swing > 75u) prj.swing = 50;
@@ -599,10 +659,12 @@ static const char *msg;                       /* a message in the top line, unti
 static uint32_t msg_until;
 static void say(const char *m) { msg = m; msg_until = fm1_ms + 2000u; }
 
-/* the 27 keys: F3 (MIDI 53) up, shifted by the track's octave; on the drum track a window of the keys 35..81 */
+/* the 27 keys: F3 (MIDI 53) up, shifted by the track's octave; on the drum track a window of the keys 35..81, or
+ * (window 4, FX: built with SFX=) the sounds from key 82 */
 static uint32_t key_note(uint32_t t, uint32_t key)
 {
     int32_t n;
+    if (!t && prj.oct[0] >= 3) { n = (int32_t)SFX_KEY + (int32_t)key; return sfx_key((uint32_t)n) ? (uint32_t)n : 0u; }
     if (!t) { n = 35 + (int32_t)key + 10 * prj.oct[0]; return n > 81 ? 0u : (uint32_t)n; }
     n = 53 + (int32_t)key + 12 * prj.oct[t];
     return n < 1 || n > 127 ? 0u : (uint32_t)n;
@@ -643,6 +705,9 @@ static void track_name(char *s, uint32_t t)   /* "038 Synth Bass 1" / "36 Bass D
 {
     char *p;
     if (t) { p = catn(s, prj.prog[t], 3); *p++ = ' '; catmax(p, GENMIDI_NAME[prj.prog[t]], 14); }
+#ifdef DOOMSFX
+    else if (last_drum >= SFX_KEY) { p = catu(s, last_drum); *p++ = ' '; catmax(p, SFX_NAME[last_drum - SFX_KEY], 14); }
+#endif
     else { p = catn(s, last_drum, 2); *p++ = ' '; catmax(p, GENMIDI_NAME[GENMIDI_MELODIC + last_drum - 35u], 15); }
 }
 static void draw_track(uint32_t t)
@@ -661,6 +726,7 @@ static void draw_track(uint32_t t)
         cv_rect(176, 9, (int32_t)(prj.level[t] * 40u / 127u), 6, col);
     }
     if (t) { s[0] = prj.oct[t] < 0 ? '-' : prj.oct[t] > 0 ? '+' : ' '; s[1] = (char)('0' + (prj.oct[t] < 0 ? -prj.oct[t] : prj.oct[t])); }
+    else if (prj.oct[0] >= 3) { s[0] = 'F'; s[1] = 'X'; }
     else { s[0] = 'W'; s[1] = (char)('1' + prj.oct[0]); }
     s[2] = 0;
     cv_tiny(222, 9, s, C_MUTE);
@@ -1022,7 +1088,8 @@ static void leds(uint32_t lfo)
  * voices off, 16 key velocity, 17 the solo mask, 18 the voice count, 19 the cue (1 counting in, 2 waiting), 20 REC
  * armed, 21 COUNT IN, 22 the song playing (song mode in the player), 23 its row, 24 the row's pass, 25 the song's rows,
  * 26 LOOP, 27 SONG mode, 28 the song's cursor. A 3: slot B holds a project. A 5: song row B, pattern | passes << 8 |
- * mutes << 16. */
+ * mutes << 16. A 6 (built with SFX=): C 0 the sound voices playing (a bit each), 1 sounds started, 2 1 if sound B
+ * plays. */
 static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
 {
     if (a == 0u && b < N_TRACKS && c < SEQ_STEPS) {
@@ -1042,6 +1109,13 @@ static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
     }
     if (a == 3u && b < N_SLOTS) return (uint32_t)slot_used(b);
     if (a == 5u && b < SEQ_SONG_ROWS) return prj.song[b][0] | (uint32_t)prj.song[b][1] << 8 | (uint32_t)prj.song[b][2] << 16;
+#ifdef DOOMSFX
+    if (a == 6u) {
+        uint32_t v, on = 0;
+        for (v = 0; v < SFX_VOICES; v++) on |= sfx[v].len && sfx[v].sound == b;
+        return c == 0u ? sfx_mask : c == 1u ? sfx_age : c == 2u ? on : 0u;
+    }
+#endif
     return 0;
 }
 #endif
@@ -1136,7 +1210,7 @@ static void app_main(void)
         if (b & (1u << BTN_ARP)) prj.mute[sel] ^= 1u;
         if (b & ((1u << BTN_OCT_UP) | (1u << BTN_OCT_DOWN))) {
             int32_t o = prj.oct[sel] + (int32_t)((b >> BTN_OCT_UP) & 1u) - (int32_t)((b >> BTN_OCT_DOWN) & 1u);
-            prj.oct[sel] = (int8_t)clampi(o, sel ? -3 : 0, sel ? 3 : 2);
+            prj.oct[sel] = (int8_t)clampi(o, sel ? -3 : 0, sel ? 3 : DRUM_WINDOWS - 1);
         }
         if (view == V_MENU) {
             if (spin) { m_sel = (uint32_t)wrap((int32_t)m_sel + spin, M_ITEMS); m_armed = 0; }

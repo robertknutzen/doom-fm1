@@ -65,6 +65,19 @@ glances for a beat at the start of each bar (right and left on alternate bars), 
 beat. Nothing of it is in this repository. It is id Software's art, so a firmware built with it is for your own
 FM-1, and `--release` refuses it.
 
+## Doom's sound effects on the drum track (optional)
+
+```sh
+./build.sh GENMIDI=~/doom1.wad SFX=~/doom1.wad                    # id's sounds: for your own unit
+./build.sh GENMIDI=.cache/genmidi/freedoom.op2 SFX=.cache/freedoom/freedoom1.wad   # Freedoom's: releasable
+```
+
+`SFX=` takes 26 of the game's sound effects (pistol, shotgun, doors, switches, pick-ups, the player, zombies, imps,
+demons) from a Doom WAD at build time (`tools/doomsfx.py`, which lists them). They play on the drum track from key
+82: OCT+ past `W3` reaches the `FX` window. Freedoom's WAD (BSD 3-clause; `tools/get_genmidi.sh` keeps it in
+`.cache/freedoom/`) has its own recordings under the same names, and a release build may carry them. Any other WAD's
+sounds are its owner's: `--release` refuses them.
+
 ## Build
 
 Linux x86-64 (macOS through Docker), Python 3 with Pillow, the JieLi toolchain and three files of the JieLi AC79 SDK:
@@ -137,6 +150,7 @@ refuse to install, so do not put upstream OPLBOX on such a unit.
 | `tools/genmidi2c.py` | GENMIDI (WAD or .op2) to a C table |
 | `tools/gen_art.py` | the status bar's pixel art |
 | `tools/doomface.py` | Doom's status-bar face from your WAD, for `FACE=` |
+| `tools/doomsfx.py` | Doom's sound effects from a WAD, for `SFX=` |
 | `tests/` | the host simulator and the tests above |
 
 ## Licence

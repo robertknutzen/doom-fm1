@@ -3,7 +3,7 @@
 # Run firmware/src/doomed.c on this computer (tests/host.c): build/host/doomed.wav and the screens as PNG.
 # Then check them, so a drawing or sound regression fails here (exit 1) instead of passing silently.
 #
-#   tests/run_host.sh GENMIDI=path          (or GENMIDI in the environment)
+#   tests/run_host.sh GENMIDI=path [SFX=path]   (or GENMIDI, SFX in the environment)
 #
 # GENMIDI is a WAD with a GENMIDI lump or the lump as an .op2 file: the instrument bank, which is not in the
 # repository (tools/get_genmidi.sh fetches two free ones into .cache/genmidi/). With Chocolate Doom's source and the
@@ -11,7 +11,7 @@
 # driver's and the OPL core's samples with the original's; without them those two comparisons are skipped, and said so.
 set -e
 cd "$(dirname "$0")/.."
-for a in "$@"; do case "$a" in GENMIDI=*) GENMIDI="${a#GENMIDI=}";; *) echo "run_host.sh: unknown argument $a" >&2; exit 2;; esac; done
+for a in "$@"; do case "$a" in GENMIDI=*) GENMIDI="${a#GENMIDI=}";; SFX=*) SFX="${a#SFX=}";; *) echo "run_host.sh: unknown argument $a" >&2; exit 2;; esac; done
 if [ -z "$GENMIDI" ]; then
   echo "run_host.sh: no GENMIDI. Give a WAD with a GENMIDI lump or an .op2 file: tests/run_host.sh GENMIDI=path" >&2
   echo "(the bank is not in the repository; tools/get_genmidi.sh fetches Freedoom's and DMXOPL's into .cache/genmidi/)" >&2
@@ -95,6 +95,30 @@ rm -rf build/host/start && mkdir -p build/host/start
 HOST_SLOTS=build/host/start/slot build/host/doomed build/host/start/s tests/script_start.txt > build/host/start.txt || {
   grep FAIL build/host/start.txt >&2; echo "FAIL: tests/script_start.txt" >&2; exit 1; }
 echo "script_start: $(grep -c ': ok$' build/host/start.txt) checks passed (the manual's walkthrough)"
+# the sound effects (tests/script_sfx.txt): built again with them, from SFX= or else Freedoom's WAD in .cache/
+# (tools/get_genmidi.sh keeps it there). The FX window, the choke, a key with no sound, MIDI channel 10, note-off and
+# all notes off, step entry and a mute; then the WAV: sound while they play, silence after
+SFX_WAD="${SFX:-.cache/freedoom/freedoom1.wad}"
+if [ -f "$SFX_WAD" ]; then
+  python3 tools/doomsfx.py "$SFX_WAD" -o build/host/doomsfx.h
+  mkdir -p build/host/sfxgen && cp build/host/doomsfx.h build/host/sfxgen/doomsfx.h
+  cc -Ibuild/host/sfxgen ${HOST_CC#cc } -DDOOMSFX=1 -o build/host/doomed_sfx firmware/src/doomed.c firmware/src/dbopl2.c
+  build/host/doomed_sfx build/host/sfx tests/script_sfx.txt > build/host/sfx.txt || {
+    grep FAIL build/host/sfx.txt >&2; echo "FAIL: tests/script_sfx.txt" >&2; exit 1; }
+  python3 - build/host/sfx.wav <<'EOF' || exit 1
+import struct, sys
+d = open(sys.argv[1], "rb").read()[44:]
+s = struct.unpack("<%dh" % (len(d) // 2), d)[0::2]        # the left channel
+def peak(a, b): return max(abs(x) for x in s[int(a * 44.1):int(b * 44.1)])
+on, off = peak(420, 900), peak(1790, 1890)                # the pistol playing; nothing (the top key had no sound)
+if on < 500 or off > 0:
+    sys.exit(f"FAIL: sfx.wav: peak {on} while the pistol plays, {off} after the sounds end")
+print(f"sfx.wav: peak {on} while a sound plays, silent after")
+EOF
+  echo "script_sfx: $(grep -c ': ok$' build/host/sfx.txt) checks passed (FX window, choke, MIDI, all notes off, step entry, mute)"
+else
+  echo "script_sfx: SKIPPED the sound effects (no $SFX_WAD: tools/get_genmidi.sh keeps Freedoom's WAD, or give SFX=)"
+fi
 # the update path from felucca-bsp (ota.c, the update loader) with a package made in the test: the identity, the
 # firmware's own frames, an install that keeps the project slots and the settings, refusals before any erase
 cc -O2 -Wall -Wno-unused-function -o build/host/loader_test tests/loader_test.c

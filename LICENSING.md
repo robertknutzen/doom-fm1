@@ -39,6 +39,17 @@ to it:
 - DMXOPL (sneakernets): MIT. Redistributable.
 - The GENMIDI of `doom.wad` / `doom2.wad`: id Software's. Build from it only for your own use.
 
+## The sound effects
+
+No sound is in this tree either. A firmware built with `SFX=` contains the sound effects of the WAD it was given
+(`tools/doomsfx.py`), and that WAD's licence applies to them:
+
+- Freedoom's `freedoom1.wad`: BSD-3-Clause (Copyright © 2001-2024 Contributors to the Freedoom project; the licence
+  text is the release's `COPYING.txt`, which `tools/get_genmidi.sh` keeps in `.cache/freedoom/`). Redistributable:
+  give that text with a firmware that carries them.
+- `doom1.wad` / `doom.wad` / `doom2.wad`: id Software's. Build from them only for your own use. `--release` refuses
+  any WAD that is not Freedoom's.
+
 ## Trademarks
 
 "Doom" is a trademark of id Software. "Felucca" and "Hügelton Instruments" are names of Hügelton Instruments.

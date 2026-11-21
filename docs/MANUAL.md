@@ -86,7 +86,7 @@ The rest of this manual goes through each part in detail.
   `EDIT` in step entry. Messages appear here for two seconds.
 - **Main view:** one row per track: a lamp that flashes on each note, the track (`D`, `2`-`5`), the patch number
   and name (the drum row names the last drum key played), the level bar or `MUTE`, and the octave (the drums show
-  the key window, `W1`-`W3`). Below the rows are the selected track's 64 steps, 16 per row. Lit steps have notes,
+  the key window, `W1`-`W3`, or `FX` for the sound effects). Below the rows are the selected track's 64 steps, 16 per row. Lit steps have notes,
   the white step is the playhead, and a white frame marks the EDIT cursor.
 - **Status bar:** TEMPO (dashes while waiting for an external clock), PAT (a small digit is the pattern queued, which
   starts when the playing pattern's longest track ends), the face, VOICES (one segment per chip voice: bright for a held note, dark red while it rings
@@ -117,7 +117,7 @@ The rest of this manual goes through each part in detail.
 | **ARP** | mute / unmute the selected track |
 | **LFO** (tapped) | the mixer (below) on / off |
 | **LFO** (held) | the first five white keys (F3 G3 A3 B3 C4) mute tracks D 2 3 4 5 |
-| **OCT− / OCT+** | the selected track's octave, −3..+3. On the drums it moves the 27 keys across the 47 drum keys |
+| **OCT− / OCT+** | the selected track's octave, −3..+3. On the drums it moves the 27 keys across the 47 drum keys, then (built with `SFX=`) to `FX`, the sound effects |
 | **SELECT** | the track |
 | **PRESETS** | the track's patch, 0-127 (not on the drums) |
 | **ALGO** | the track's level |
@@ -148,6 +148,29 @@ leave.
 
 The 27 keys play the selected track: melodic tracks from F3 at octave 0, the drums from key 35 (Acoustic Bass
 Drum) at window 1. They play at the key velocity set in the menu.
+
+## Sound effects (built with `SFX=`)
+
+A firmware built with `SFX=` (see the README) plays 26 of Doom's sound effects on the drum track, from key 82.
+OCT+ past `W3` gives the `FX` window: the keys from F3 up are the sounds below, and the top key is silent. They
+are entered, recorded, muted and soloed like any drum note, and MIDI channel 10 plays them too.
+
+| Key | Sound | Key | Sound | Key | Sound |
+| --- | --- | --- | --- | --- | --- |
+| 82 | pistol | 91 | switch on | 100 | zombie |
+| 83 | shotgun | 92 | switch off | 101 | zombie death |
+| 84 | shotgun cock | 93 | lift start | 102 | demon sight |
+| 85 | punch | 94 | teleport | 103 | imp |
+| 86 | demon bite | 95 | item pick-up | 104 | imp death 1 |
+| 87 | door open | 96 | weapon pick-up | 105 | imp death 2 |
+| 88 | door close | 97 | power-up | 106 | demon |
+| 89 | fast door open | 98 | oof | 107 | demon pain |
+| 90 | fast door close | 99 | player pain | | |
+
+Each sound plays to its end, as in the game: a note-off does not stop it (CC 120 / 123 on channel 10 does). The
+same sound started again starts over instead of doubling up; eight can play at once, beside the FM voices. Their
+loudness is the note's velocity times the drum track's level when they start. They play at 11 025 Hz with no
+smoothing, as Doom played them.
 
 ## Step entry (EDIT)
 
@@ -240,7 +263,7 @@ The slot is loaded again at power-on. Changes made after the last save are not k
 | Note on / off | plays the track, and records it when REC is armed and the pattern plays; the first starts a take that waits (COUNT IN: WAIT) |
 | Program change | the track's patch (melodic tracks) |
 | CC 7 | the track's level |
-| CC 120, 123 | all notes off on that track |
+| CC 120, 123 | all notes off on that track (on channel 10, the sound effects stop too) |
 | Pitch bend | the upper 7 bits, ±2 semitones, as Doom |
 | Clock, start, continue, stop | with CLOCK set to EXTERNAL. With CLOCK INTERNAL, start and continue begin a take that waits, and stop cancels it |
 
