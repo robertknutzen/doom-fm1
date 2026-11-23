@@ -6,7 +6,7 @@
 #define OPLVOICE_H
 #include <stdint.h>
 
-#define OPLV_VOICES 18u                     /* at most: two OPL2s, as Doom's OPL3 mode had */
+#define OPLV_VOICES 27u                     /* at most: three OPL2s (Doom's OPL3 mode stopped at 18, two) */
 #define OPLV_CHIP_VOICES 9u                  /* a chip's; voice v is channel v % 9 of chip v / 9, whose registers
                                               * the write function gets as 0x100 * chip + register */
 #define OPLV_PARTS 16u                       /* parts: MIDI channels to a MIDI player, tracks to DOOMed */

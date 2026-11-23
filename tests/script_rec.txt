@@ -29,7 +29,7 @@
 4700 is 2 0 0 1      # and it plays on
 4800 btn 12
 4850 is 2 0 0 0
-# COUNT IN: WAIT, a MIDI note on channel 2 (track 2) starts the take on step 0, played once
+# COUNT IN: WAIT, a MIDI note on channel 3 (track 3) starts the take on step 0, played once
 4900 btn 7
 4950 enc 2 2
 5000 is 2 0 21 3
@@ -38,11 +38,11 @@
 5150 btn 12
 5200 is 2 0 19 2
 6500 is 2 0 0 0      # nothing until the note
-6600 midi 0x91 60 100
+6600 midi 0x92 60 100
 6650 is 2 0 0 1
 6650 is 2 0 19 0
 6650 note 0 2 0 60
-6700 midi 0x81 60 0
+6700 midi 0x82 60 0
 6800 is 1 2 6 1      # not played twice under the finger
 6900 btn 12
 6950 is 2 0 0 0

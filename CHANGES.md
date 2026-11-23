@@ -17,6 +17,11 @@ The first version, forked from OPLBOX at cd008e1.
   `fl_plain_window_init` sets up and nothing called. Every slot read as empty after a save.
 - The USB name is `DOOMed FM-1` (MIDI port and audio device), not `Felucca`.
 - The EDIT cursor is a white frame with a black line inside, not orange: track 2 is orange too.
+- VOICES goes to 27: past 18 a third OPL2 runs beside the other two (registers at 0x200), only while the limit
+  reaches it. The voice meter shows a row of nine a chip, the mixer a column a chip.
+- MIDI CHANNELS picks any five channels in a row, 1-5 to 12-16: the drums on the first, tracks 2-5 on the next
+  four, so the drums are no longer fixed on channel 10. The default is 1-5; settings saved by an earlier build
+  start at 1-5 too. `tools/play_mus.py --channel N` follows it.
 - Steps with notes show the beat too: off the quarter notes (all but 1, 5, 9, 13) a filled step is 5/8 of its
   track's colour, on them the full colour, so a full row still shows where each beat starts. Muted, two greys.
 - EDIT: the gate set with K2 carries on to the next notes entered on empty steps, not back to 2.

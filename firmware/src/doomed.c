@@ -28,8 +28,8 @@
  *   in the menu:   SELECT the line, K1 its value, ENV does it (twice for the ones that destroy something)
  *   MASTER         volume (platform.c)
  *
- * MIDI in, USB and the TRS jack alike: channel 10 plays the drums, four channels in a row the melodic tracks (1-4,
- * 5-8, 9-12 or 13-16: the menu). Note on / off, program change, controller 7 (level), 120 / 123 (all notes off),
+ * MIDI in, USB and the TRS jack alike: five channels in a row play the five tracks, the first the drums (1-5, 2-6 ..
+ * 12-16: the menu). Note on / off, program change, controller 7 (level), 120 / 123 (all notes off),
  * pitch bend. With the clock set to EXTERNAL the sequencer runs on MIDI clock, start, continue and stop.
  *
  * The platform (boot, USB, updater, rescue, keys, screen) is platform.c. */
@@ -68,7 +68,7 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
 
 #define N_TRACKS SEQ_TRACKS
 static seq_project prj __attribute__((section(".pool")));   /* the project being played and edited (46 KB) */
-static struct { uint8_t ver, midi_block, clock_ext, single, slot, key_vel, voices, count_in; } set = { 1, 0, 0, 0, 0, 100, 9, 0 };
+static struct { uint8_t ver, midi_block, clock_ext, single, slot, key_vel, voices, count_in; } set = { 2, 0, 0, 0, 0, 100, 9, 0 };
 /* voices: 9, 12, 15 or 18 (a byte that was padding: settings from before it read 0, which is 9). count_in: REC's
  * take, 0 at once, 1 or 2 bars of clicks, 3 waiting for a note or MIDI Start (the last padding byte); its bit 7 is
  * SONG mode (PLAY plays the song), bit 6 PO SYNC (a pulse on the left channel, 2 a quarter note) */
@@ -91,13 +91,14 @@ static int32_t s_prev, s_cur;                 /* the last two native samples */
  * the USB stack included, at -Os). The scope screen reads the taps the generator keeps (dbopl2.h). */
 #include "dbopl2.h"
 #define SCOPE_N DBOPL2_SCOPE_N
-static dbopl2 chip[2];                        /* the second runs only with more than nine voices (set.voices) */
+#define N_CHIPS (OPLV_VOICES / OPLV_CHIP_VOICES)
+static dbopl2 chip[N_CHIPS];                  /* the second runs only past nine voices (set.voices), the third past 18 */
 #define NAT_CHUNK 128u                        /* native samples generated per block, at most */
 static int32_t nat[NAT_CHUNK];
 static uint32_t nat_rd, nat_n;
 
 /* ---- the voices and the sequencer. The audio ISR owns the chip, the voice engine (five parts on nine voices:
- * part 0 the drums, 1..4 the melodic tracks; nine voices on the first chip, up to nine more on the second) and the sequencer's player. The main loop posts what it wants into a
+ * part 0 the drums, 1..4 the melodic tracks; nine voices on the first chip, up to nine more on each of the second and third) and the sequencer's player. The main loop posts what it wants into a
  * ring the ISR empties before each block of samples (at most 128 native samples, 2.6 ms); MIDI in is read there
  * too. So the chip has one writer and there is no lock. With chip_run 0 the ISR touches none of it and the main
  * loop may (loading a project).
@@ -167,7 +168,7 @@ static void part_on(uint32_t t, uint32_t n, uint32_t v)    /* (ISR) a note to th
 static void part_off(uint32_t t, uint32_t n) { if (t || n < SFX_KEY) oplv_note_off(&eng, t, n); }   /* sounds play out */
 static void part_all_off(uint32_t t) { oplv_all_off(&eng, t); if (!t) sfx_stop(); }
 
-static void eng_write(void *ctx, uint16_t reg, uint8_t val) { (void)ctx; dbopl2_write(&chip[(reg >> 8) & 1u], reg & 0xFFu, val); }
+static void eng_write(void *ctx, uint16_t reg, uint8_t val) { (void)ctx; if ((reg >> 8) < N_CHIPS) dbopl2_write(&chip[reg >> 8], reg & 0xFFu, val); }
 static void hit(uint32_t t)
 {
     trk_hit[t] = fm1_ms | 1u;
@@ -231,13 +232,13 @@ static void note_out(uint32_t t, uint32_t n)
     seq_rec_off(&sq, t, n);
 }
 
-/* MIDI channel (0..15) -> track, or -1: channel 10 the drums, the block of four the melodic tracks. With the block
- * at 9-12 channel 10 stays the drums, so that block reaches only three of the melodic tracks. */
+/* MIDI channel (0..15) -> track, or -1: set.midi_block is the first of five channels in a row (0..11), the drums,
+ * then tracks 2-5 */
+#define MIDI_FIRST_MAX (16u - N_TRACKS)
 static int32_t midi_track(uint32_t ch)
 {
-    uint32_t base = (set.midi_block & 3u) * 4u;
-    if (ch == 9u) return 0;
-    if (ch >= base && ch < base + 4u) return (int32_t)(1u + ch - base);
+    uint32_t base = set.midi_block;
+    if (ch >= base && ch < base + N_TRACKS) return (int32_t)(ch - base);
     return -1;
 }
 
@@ -357,11 +358,11 @@ static void refill(void)                      /* (ISR) the next block of native 
 #define GENERATE(c) FL_FAR(dbopl2_generate)((c), k, nat)   /* RAM code: beyond the call range of XIP, through a pointer */
 #endif
     GENERATE(&chip[0]);
-    if (eng.limit > OPLV_CHIP_VOICES) {       /* the second chip adds to the same samples; the scope shows the first
+    if (eng.limit > OPLV_CHIP_VOICES) {       /* the other chips add to the same samples; the scope shows the first
                                                * only, so its taps are off and their write index put back meanwhile */
-        uint32_t on = dbopl2_scope_on, w = dbopl2_scope_w;
+        uint32_t on = dbopl2_scope_on, w = dbopl2_scope_w, c;
         dbopl2_scope_on = 0;
-        GENERATE(&chip[1]);
+        for (c = 1; c < N_CHIPS && eng.limit > c * OPLV_CHIP_VOICES; c++) GENERATE(&chip[c]);
         dbopl2_scope_w = w; dbopl2_scope_on = on;
     }
 #undef GENERATE
@@ -456,7 +457,7 @@ static void project_fix(void)                 /* a project from flash: every fie
 static void engine_init(void)                 /* (ISR off) the chips and the voice engine from scratch */
 {
     uint32_t t;
-    dbopl2_reset(&chip[0]); dbopl2_reset(&chip[1]);
+    for (t = 0; t < N_CHIPS; t++) dbopl2_reset(&chip[t]);
     eng.single = set.single;
     eng.limit = set.voices;
     oplv_init(&eng, GENMIDI_INSTR, eng_write, 0);
@@ -917,11 +918,10 @@ static const char *const M_NAME[M_ITEMS] = { "MIDI CHANNELS", "CLOCK", "PO SYNC"
 static uint32_t m_top, m_sel, m_slot, m_copy, m_armed, m_armed_until;   /* the line; SAVE / LOAD's slot; COPY's target; a line waiting for ENV again */
 static void menu_value(char *s, uint32_t i)
 {
-    static const char *const BLOCK[4] = { "1-4", "5-8", "9-12", "13-16" };
     char *p = s;
     *s = 0;
     switch (i) {
-    case M_BLOCK: cat(s, BLOCK[set.midi_block & 3u]); break;
+    case M_BLOCK: catu(cat(catu(s, set.midi_block + 1u), "-"), set.midi_block + N_TRACKS); break;
     case M_CLOCK: cat(s, set.clock_ext ? "EXTERNAL" : "INTERNAL"); break;
     case M_SYNC: cat(s, SYNC_OUT() ? "ON" : "OFF"); break;
     case M_COUNT: { static const char *const COUNT[4] = { "OFF", "1 BAR", "2 BARS", "WAIT" }; cat(s, COUNT[COUNT_IN()]); break; }
@@ -1055,14 +1055,15 @@ static void draw_bar_face(uint32_t mood, uint32_t nod)
 }
 #endif
 static void draw_bar_voices(uint32_t held, uint32_t ringing, uint32_t n)   /* bit v: voice v holds a note / still sounds;
-                                                                           * n voices: one row of nine, or two */
+                                                                           * n voices: a row of nine a chip */
 {
     uint32_t i;
     cv_begin(48, 26, C_BLACK);
     for (i = 0; i < n; i++) {
-        int32_t row = n > OPLV_CHIP_VOICES ? (int32_t)(i / OPLV_CHIP_VOICES) : 0, col = (int32_t)(i % OPLV_CHIP_VOICES);
+        int32_t row = (int32_t)(i / OPLV_CHIP_VOICES), col = (int32_t)(i % OPLV_CHIP_VOICES);
         uint16_t c = (held >> i) & 1u ? C_RED : (ringing >> i) & 1u ? C_SEG_RING : C_SEG_OFF;
-        if (n > OPLV_CHIP_VOICES) cv_rect(2 + 5 * col, 3 + 11 * row, 4, 9, c);
+        if (n > 2u * OPLV_CHIP_VOICES) cv_rect(2 + 5 * col, 1 + 8 * row, 4, 7, c);
+        else if (n > OPLV_CHIP_VOICES) cv_rect(2 + 5 * col, 3 + 11 * row, 4, 9, c);
         else cv_rect(2 + 5 * col, 3, 4, 20, c);
     }
     cv_blit(148, BAR_Y + 6u);
@@ -1112,9 +1113,11 @@ static void draw_mixer_strip(uint32_t t, uint32_t voices, uint32_t lamp)
     cv_rect(13, 32, 18, 90, C_BAR_DK);                         /* the fader's slot */
     cv_rect(14, 33 + 86 - h, 16, h, col);
     cv_rect(11, 32 + 86 - h, 22, 3, t == sel ? C_WHITE : C_LABEL);   /* its cap */
-    for (i = 0; i < eng.limit; i++)                            /* the voices it holds, from the bottom: a column of
-                                                               * nine, a second beside it past nine */
-        cv_rect(i < OPLV_CHIP_VOICES ? 37 : 43, 113 - 9 * (int32_t)(i % OPLV_CHIP_VOICES), 4, 7, i < voices ? C_RED : C_SEG_OFF);
+    for (i = 0; i < eng.limit; i++) {                          /* the voices it holds, from the bottom: a column of
+                                                               * nine a chip, side by side */
+        int32_t cx = eng.limit > 2u * OPLV_CHIP_VOICES ? 34 + 5 * (int32_t)(i / OPLV_CHIP_VOICES) : i < OPLV_CHIP_VOICES ? 37 : 43;
+        cv_rect(cx, 113 - 9 * (int32_t)(i % OPLV_CHIP_VOICES), 4, 7, i < voices ? C_RED : C_SEG_OFF);
+    }
     cv_rect(34, 6, 6, 6, lamp ? col : C_CELL);                 /* a note just started */
     u2s(s, prj.level[t], 3);
     cv_tiny(15, 127, s, C_LABEL);
@@ -1263,7 +1266,9 @@ static void app_main(void)
     host_slots_read();
 #endif
     settings_load(&set, sizeof set);
-    set.midi_block &= 3u; set.clock_ext &= 1u; set.single &= 1u;
+    if (set.ver < 2u) { set.ver = 2; set.midi_block = 0; }   /* 1: a block of four, the drums on 10; now 1-5 */
+    if (set.midi_block > MIDI_FIRST_MAX) set.midi_block = 0;
+    set.clock_ext &= 1u; set.single &= 1u;
     if (set.voices < 9u || set.voices > OPLV_VOICES || set.voices % 3u) set.voices = 9;
     if (set.slot > N_SLOTS) set.slot = 0;
     if (set.key_vel < 1u || set.key_vel > 127u) set.key_vel = 100;
@@ -1352,7 +1357,7 @@ static void app_main(void)
             if (k1) {
                 m_armed = 0;
                 switch (m_sel) {
-                case M_BLOCK: set.midi_block = (uint8_t)clampi(set.midi_block + k1, 0, 3); set_dirty = 1; break;
+                case M_BLOCK: set.midi_block = (uint8_t)clampi(set.midi_block + k1, 0, (int32_t)MIDI_FIRST_MAX); set_dirty = 1; break;
                 case M_CLOCK: set.clock_ext = k1 > 0; set_dirty = 1; break;
                 case M_SYNC: set.count_in = (uint8_t)((set.count_in & ~0x40u) | (k1 > 0 ? 0x40u : 0u)); set_dirty = 1; break;
                 case M_COUNT: set.count_in = (uint8_t)((set.count_in & 0xC0u) | (uint32_t)clampi((int32_t)COUNT_IN() + k1, 0, 3)); set_dirty = 1; break;
@@ -1542,7 +1547,7 @@ static void app_main(void)
             for (t = 0; t < N_TRACKS; t++) {
                 uint32_t vo = track_voices(t), lamp = trk_hit[t] && fm1_ms - trk_hit[t] < 120u;
                 SHOW(S_MIX + t, (t == sel) | (uint32_t)prj.mute[t] << 1 | ((uint32_t)sq.solo << 2 & 0x7Cu) | (uint32_t)prj.level[t] << 7 |
-                     (uint32_t)prj.prog[t] << 14 | vo << 21 | lamp << 26 | (eng.limit > OPLV_CHIP_VOICES) << 27, draw_mixer_strip(t, vo, lamp));
+                     (uint32_t)prj.prog[t] << 14 | vo << 21 | lamp << 26 | (uint32_t)(eng.limit / OPLV_CHIP_VOICES) << 27, draw_mixer_strip(t, vo, lamp));
             }
         } else {
             if (m_sel < m_top) m_top = m_sel;
@@ -1566,7 +1571,7 @@ static void app_main(void)
                 if (eng.v[i].part != OPLV_NONE) held |= 1u << i;
                 else if (c->op[1].state != 0 || ((c->regC0 & 1u) && c->op[0].state != 0)) ring |= 1u << i;
             }
-            SHOW(S_VOICES, (held | ring << 18) ^ ring >> 14 ^ (uint32_t)eng.limit << 26, draw_bar_voices(held, ring, eng.limit));
+            SHOW(S_VOICES, held * 0x9E3779B1u ^ ring * 0x85EBCA6Bu ^ (uint32_t)eng.limit, draw_bar_voices(held, ring, eng.limit));
             if (eng.stolen != stolen_seen) { stolen_seen = eng.stolen; t_stolen = fm1_ms | 1u; }
             beat_new = sq.playing && sq.beat != beat_seen;
             if (beat_new) { beat_seen = sq.beat; t_beat = fm1_ms | 1u; }

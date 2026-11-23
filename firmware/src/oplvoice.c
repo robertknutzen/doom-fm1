@@ -28,7 +28,7 @@
  *   - a pitch bend does not reorder the voices.
  * Free voices are taken longest-free first, as DMX does: a released note rings out as long as possible.
  *   - more than nine voices (limit): a second OPL2 beside the first, its registers at 0x100 + register, where
- *     an OPL3 has its second bank (Doom's OPL3 mode had 18 voices too, on one chip). */
+ *     an OPL3 has its second bank (Doom's OPL3 mode had 18 voices too, on one chip); past 18 a third, at 0x200. */
 #include "oplvoice.h"
 
 #define FLAG_FIXED 1u
@@ -114,7 +114,7 @@ static const uint8_t volume_mapping_table[128] = {
     120, 121, 121, 122, 122, 123, 123, 123, 124, 124, 125, 125, 126, 126, 127, 127,
 };
 
-/* voice vi's register: its chip's bank (0x100 for the second), the operator or channel offset within it */
+/* voice vi's register: its chip's bank (0x100 for the second, 0x200 the third), the operator or channel offset within it */
 static uint16_t op_reg(uint32_t base, const uint8_t *ops, uint32_t vi)
 {
     return (uint16_t)((vi / OPLV_CHIP_VOICES) << 8 | (base + ops[vi % OPLV_CHIP_VOICES]));
@@ -353,7 +353,7 @@ void oplv_all_off(oplv *o, uint32_t part)
 }
 
 /* the chips' registers as DMX leaves them (Chocolate Doom's OPL_InitRegisters, no OPL3; the loops reach a few
- * registers that do not exist, as Doom's do), the second chip's only when the limit reaches it; then the voices
+ * registers that do not exist, as Doom's do), the second and third chips' only when the limit reaches them; then the voices
  * free and sixteen parts at program 0, volume 100 */
 void oplv_init(oplv *o, const uint8_t (*bank)[OPLV_INSTR_LEN], oplv_write_fn write, void *ctx)
 {

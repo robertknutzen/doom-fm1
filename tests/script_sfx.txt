@@ -31,14 +31,14 @@
 1820 keys 0
 1850 is 6 0 1 3
 1850 is 6 0 0 0
-# MIDI channel 10, key 85 (FAST DOOR CLS, 0.38 s): sound 3
-1900 midi 0x99 85 100
+# MIDI channel 1 (the drums), key 85 (FAST DOOR CLS, 0.38 s): sound 3
+1900 midi 0x90 85 100
 1950 is 6 3 2 1
 # a note-off does not cut it: the sounds play to their end
-2000 midi 0x89 85 0
+2000 midi 0x80 85 0
 2050 is 6 3 2 1
-# MIDI channel 10 all notes off (controller 123) does
-2100 midi 0xB9 123 0
+# MIDI channel 1 all notes off (controller 123) does
+2100 midi 0xB0 123 0
 2150 is 6 0 0 0
 # step entry: the pistol on step 1, played by the sequencer
 2200 btn 6

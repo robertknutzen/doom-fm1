@@ -98,7 +98,7 @@ The rest of this manual goes through each part in detail.
   shows the cursor step's gate and velocity instead (amber; `VEL -` for an empty step).
 - **The face** follows the voices in use: bored (none), awake (1-2), grinning (3-5), straining (6-8), screaming
   (all the voices, or a note was just cut to make room). With more than nine voices (VOICES in the menu) the
-  bands are thirds of the count, and the voice meter shows two rows of nine. It shows knocked out after an audio
+  bands are thirds of the count, and the voice meter shows a row of nine a chip (two or three rows). It shows knocked out after an audio
   overload, and nods on every beat while playing.
 - **Doom's face** replaces it in a firmware built with `FACE=` (see the README). The voices are its health: the more
   are held, the more beaten it looks. A note cut to make room is a hit (ouch), every voice held is a rampage, a new
@@ -133,7 +133,7 @@ The rest of this manual goes through each part in detail.
 
 ## The mixer (LFO tapped)
 
-A fader for each track: its patch, its level (bar and number), the voices it holds (the red column), a lamp that
+A fader for each track: its patch, its level (bar and number), the voices it holds (the red columns, one a chip), a lamp that
 flashes on each note, and M / S. The selected track is highlighted. A track a solo silences turns grey.
 
 | | |
@@ -157,7 +157,7 @@ Drum) at window 1. They play at the key velocity set in the menu.
 
 A firmware built with `SFX=` (see the README) plays 26 of Doom's sound effects on the drum track, from key 82.
 OCT+ past `W3` gives the `FX` window: the keys from F3 up are the sounds below, and the top key is silent. They
-are entered, recorded, muted and soloed like any drum note, and MIDI channel 10 plays them too.
+are entered, recorded, muted and soloed like any drum note, and the drums' MIDI channel plays them too.
 
 | Key | Sound | Key | Sound | Key | Sound |
 | --- | --- | --- | --- | --- | --- |
@@ -171,7 +171,7 @@ are entered, recorded, muted and soloed like any drum note, and MIDI channel 10 
 | 89 | fast door open | 98 | oof | 107 | demon pain |
 | 90 | fast door close | 99 | player pain | | |
 
-Each sound plays to its end, as in the game: a note-off does not stop it (CC 120 / 123 on channel 10 does). The
+Each sound plays to its end, as in the game: a note-off does not stop it (CC 120 / 123 on the drums' channel does). The
 same sound started again starts over instead of doubling up; eight can play at once, beside the FM voices. Their
 loudness is the note's velocity times the drum track's level when they start. They play at 11 025 Hz with no
 smoothing, as Doom played them.
@@ -245,12 +245,12 @@ seconds.
 
 | | |
 | --- | --- |
-| MIDI CHANNELS | which four channels play tracks 2-5: 1-4, 5-8, 9-12, 13-16. Channel 10 is always the drums, so the 9-12 block reaches only three tracks |
+| MIDI CHANNELS | which five channels in a row play the tracks: 1-5 (the default), 2-6 .. 12-16. The first plays the drums, the next four tracks 2-5 |
 | CLOCK | INTERNAL, or EXTERNAL: MIDI clock (USB or TRS) drives the sequencer, MIDI start/continue/stop control it, and PLAY does nothing |
 | PO SYNC | ON: the left channel of the jack carries a sync pulse (4.3 ms, rising, every eighth note, two a quarter note) while the sequencer plays, for a Pocket Operator's SY modes or a Volca's sync in; the sound is on the right. The pulse plays at full level whatever MASTER is. Pulses start with the first step, after a count-in, and follow the clock, internal or external. USB audio still gets the sound on both channels |
 | COUNT IN | what PLAY does with REC armed: OFF, 1 BAR or 2 BARS of clicks, or WAIT for a note or MIDI Start (see [Recording a take](#recording-a-take)) |
 | 2ND VOICES | ON: double-voice instruments use two voices, as in Doom. OFF: one, so more notes fit |
-| VOICES | 9, 12, 15 or 18. Nine is Doom on an OPL2 (a Sound Blaster); more run a second OPL2, as Doom's OPL3 mode had 18. More voices cost CPU while they sound: watch the CPU figure (keep it under 85 %). Changing it stops the notes that sound; the pattern plays on |
+| VOICES | 9, 12 .. 27. Nine is Doom on an OPL2 (a Sound Blaster); more run a second OPL2, as Doom's OPL3 mode had 18, and past 18 a third, which Doom never had. More voices cost CPU while they sound: watch the CPU figure (keep it under 85 %). Changing it stops the notes that sound; the pattern plays on |
 | KEY VELOCITY | the panel keys' velocity |
 | SAVE TO SLOT | K1 picks the slot (1-6). Saving stops the sequencer and is silent for about 0.6 seconds |
 | LOAD SLOT | the slot's project replaces the current one |
@@ -268,7 +268,7 @@ The slot is loaded again at power-on. Changes made after the last save are not k
 | Note on / off | plays the track, and records it when REC is armed and the pattern plays; the first starts a take that waits (COUNT IN: WAIT) |
 | Program change | the track's patch (melodic tracks) |
 | CC 7 | the track's level |
-| CC 120, 123 | all notes off on that track (on channel 10, the sound effects stop too) |
+| CC 120, 123 | all notes off on that track (on the drums' channel, the sound effects stop too) |
 | Pitch bend | the upper 7 bits, ±2 semitones, as Doom |
 | Clock, start, continue, stop | with CLOCK set to EXTERNAL. With CLOCK INTERNAL, start and continue begin a take that waits, and stop cancels it |
 

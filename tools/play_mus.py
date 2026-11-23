@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Play a Doom song from your WAD on the FM-1 running DOOMed, over USB-MIDI, in real time.
 
-  tools/play_mus.py WAD SONG [--loop] [--port NAME] [--keep-project] [--dry-run]
+  tools/play_mus.py WAD SONG [--loop] [--port NAME] [--channel N] [--keep-project] [--dry-run]
                     [--clock] [--from-bar N] [--bars N] [--bpm X]
   tools/play_mus.py WAD --list
 
@@ -14,10 +14,10 @@ SONG is a music lump's name, with or without its D_ (e1m1, D_E1M1, runnin). Doom
 this reads the lump out of the WAD and turns its events into MIDI as it plays them (the same conversion as Doom
 source ports' mus2mid), timed at MUS's 140 ticks a second. Nothing is written or kept.
 
-DOOMed plays five parts: the drums on channel 10 and four melodic tracks on the MENU's MIDI CHANNELS block (1-4
-unless you changed it). MUS's percussion channel goes to 10. Its melodic channels that play notes go, lowest
-first, to channels 1, 2, 3 and 4 (tracks 2-5). A song with more than four melodic channels loses the rest: they are
-listed when it starts. E1M1 has three, so it is complete, on DOOMed's default patches.
+DOOMed plays five parts on the five MIDI channels the MENU's MIDI CHANNELS sets (1-5 unless you changed it; give
+its first with --channel): the drums on the first, tracks 2-5 on the next four. MUS's percussion channel goes to the
+first. Its melodic channels that play notes go, lowest first, to the next four (tracks 2-5). A song with more than
+four melodic channels loses the rest: they are listed when it starts. E1M1 has three, so it is complete, on DOOMed's default patches.
 
 The song's program changes and volumes set the tracks' patches and levels, as Doom set the channels': that changes
 the project in DOOMed. They are not saved unless you save, and loading the slot again brings the project back.
@@ -105,13 +105,14 @@ def mus_events(m):
     return out
 
 
-def channel_map(events):
-    """MUS channel -> MIDI channel (0-based): percussion to 9, the melodic ones that play notes, lowest first, to 0..3
-    (E1M1's 0, 1, 2 -> tracks 2, 3, 4: distortion guitar, overdriven guitar, bass, DOOMed's default patches)"""
+def channel_map(events, first=0):
+    """MUS channel -> MIDI channel (0-based): percussion to `first` (DOOMed's MIDI CHANNELS, 0 for 1-5), the melodic
+    ones that play notes, lowest first, to the four after it (E1M1's 0, 1, 2 -> tracks 2, 3, 4: distortion guitar,
+    overdriven guitar, bass, DOOMed's default patches)"""
     order = sorted({ch for _, ch, kind, *_ in events if ch != MUS_PERC and kind == "on"})
-    cmap = {MUS_PERC: 9}
+    cmap = {MUS_PERC: first}
     for i, ch in enumerate(order[:4]):
-        cmap[ch] = i
+        cmap[ch] = first + 1 + i
     return cmap, order[4:]
 
 
@@ -122,6 +123,7 @@ def to_midi(ev, cmap, keep):
     if ch not in cmap:
         return None
     c = cmap[ch]
+    drums = cmap.get(MUS_PERC)
     if kind == "on":
         return mido.Message("note_on", channel=c, note=a, velocity=b) if b else mido.Message("note_off", channel=c, note=a)
     if kind == "off":
@@ -133,7 +135,7 @@ def to_midi(ev, cmap, keep):
     if keep:
         return None
     if kind == "prog":
-        return None if c == 9 else mido.Message("program_change", channel=c, program=a)
+        return None if c == drums else mido.Message("program_change", channel=c, program=a)
     if kind == "cc" and a in MUS_CC:
         return mido.Message("control_change", channel=c, control=MUS_CC[a], value=b)
     return None
@@ -226,6 +228,8 @@ def main():
     ap.add_argument("--list", action="store_true", help="the WAD's music lumps")
     ap.add_argument("--loop", action="store_true", help="again from the top, until Ctrl-C (as Doom loops a level's music)")
     ap.add_argument("--port", help="a MIDI output whose name contains this (default: the FM-1's)")
+    ap.add_argument("--channel", type=int, default=1, metavar="N",
+                    help="the first of DOOMed's five MIDI channels, as its MENU's MIDI CHANNELS (1..12; default 1, for 1-5)")
     ap.add_argument("--keep-project", action="store_true", help="no program or volume changes: the project's patches and levels stay")
     ap.add_argument("--dry-run", action="store_true", help="print what would be sent, at once, without a device")
     ap.add_argument("--clock", action="store_true", help="MIDI Start, clock and Stop with the song (DOOMed: CLOCK EXTERNAL)")
@@ -235,6 +239,8 @@ def main():
     a = ap.parse_args()
     if a.from_bar < 1 or a.bars < 0 or (a.bpm is not None and not 20 <= a.bpm <= 400):
         ap.error("--from-bar is 1 or more, --bars 0 or more, --bpm 20..400")
+    if not 1 <= a.channel <= 12:
+        ap.error("--channel is 1..12: the first of five channels in a row")
     if a.loop and (a.clock or a.bars):
         ap.error("--loop plays the whole song again and again: not with --clock or --bars")
     try:
@@ -248,7 +254,7 @@ def main():
         if lumps.get(name, b"")[:4] != b"MUS\x1a":
             raise MusError(f"no {a.song} in {Path(a.wad).name} (--list shows its songs)")
         events = mus_events(lumps[name])
-        cmap, dropped = channel_map(events)
+        cmap, dropped = channel_map(events, a.channel - 1)
         length = events[-1][0] / TICKS_PER_S if events else 0
         print(f"{name}: {length:.0f} s, {sum(e[2] == 'on' for e in events)} notes; MUS channels -> MIDI "
               + ", ".join(f"{'drums' if m == MUS_PERC else m}->{c + 1}" for m, c in sorted(cmap.items(), key=lambda x: x[1])))

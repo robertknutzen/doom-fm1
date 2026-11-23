@@ -1,7 +1,7 @@
 # DOOMed: a GENMIDI groovebox for the M-VAVE FM-1
 
 Custom firmware for the M-VAVE FM-1 whose only sound source is an emulated OPL2 playing the instrument bank from
-Doom's GENMIDI lump: 128 melodic patches and 47 percussion patches, on nine voices (up to 18 in the menu), played the way Doom's DMX sound
+Doom's GENMIDI lump: 128 melodic patches and 47 percussion patches, on nine voices (up to 27 in the menu), played the way Doom's DMX sound
 library played them. It is a five-track step sequencer and a five-part MIDI sound module.
 
 DOOMed is a fork of [OPLBOX](https://github.com/LXXero/oplbox) (GPL-3.0) by **LXXero**, forked at commit
@@ -24,8 +24,8 @@ with saving and loading, the voice count and the mixer in use. The host simulato
   entry and live recording, and takes counted in by a metronome or started by your first note or MIDI Start.
   A song chains patterns, each row with its passes and its own track mutes.
   Ten projects fit in the flash slots.
-- **MIDI module.** MIDI comes in over USB and the TRS jack. Channel 10 plays the drums, and four channels in a row
-  play tracks 2 to 5 (1-4 by default, or 5-8, 9-12 or 13-16). It takes note on/off, program change, CC 7, CC
+- **MIDI module.** MIDI comes in over USB and the TRS jack. Five channels in a row play the five tracks, the
+  drums on the first (1-5 by default, or any five from 2-6 to 12-16). It takes note on/off, program change, CC 7, CC
   120/123 and pitch bend. The sequencer can follow external MIDI clock, start, continue and stop.
 - **Sound.** DOSBox's dbopl as OPLBOX reduced it to one OPL2. The voice engine follows Chocolate Doom's
   `i_oplmusic.c`: the same frequency and volume tables, double-voice instruments with fine tuning, fixed-pitch
