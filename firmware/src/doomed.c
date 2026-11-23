@@ -551,6 +551,7 @@ static int project_load(uint32_t i)
 /* ---- the screen. 240 x 240: a line of state (y 0..17), the view (y 20..173), the status bar (y 176..239). */
 #define C_ACC RGB(255, 170, 60)
 #define C_MUTE RGB(110, 110, 110)
+#define C_MUTE_BEAT RGB(160, 160, 160)       /* a muted track's step on a quarter note */
 #define C_TXT RGB(220, 220, 220)
 #define C_RED RGB(255, 60, 60)
 #define C_SELBG RGB(60, 22, 14)               /* the selected track's row */
@@ -734,10 +735,19 @@ static void draw_track(uint32_t t)
 }
 static void draw_lamp(uint32_t t, uint32_t on) { lcd_fill(2, VIEW_Y + 4u + 24u * t, 5, 16, on ? TRK_COL[t] : C_CELL); }
 
+static uint16_t dim565(uint16_t c)           /* 5/8 of the colour, each channel (as C_CELL is to C_CELL_BEAT) */
+{
+    uint32_t r = (c >> 11) & 31u, g = (c >> 5) & 63u, b = c & 31u;
+    return (uint16_t)(((r * 5u / 8u) << 11) | ((g * 5u / 8u) << 5) | (b * 5u / 8u));
+}
+/* a step on a quarter note is brighter than the three after it, empty or not, so the beats show in a full row */
 static uint16_t cell_colour(const seq_pattern *p, uint32_t t, uint32_t i, uint32_t pos)
 {
     if (i == pos) return C_WHITE;
-    if (seq_step_count(&p->step[t][i])) return prj.mute[t] ? C_MUTE : TRK_COL[t];
+    if (seq_step_count(&p->step[t][i])) {
+        if (prj.mute[t]) return (i & 3u) ? C_MUTE : C_MUTE_BEAT;   /* 5/8 of grey would be an empty beat's */
+        return (i & 3u) ? dim565(TRK_COL[t]) : TRK_COL[t];
+    }
     return (i & 3u) ? C_CELL : C_CELL_BEAT;
 }
 /* the EDIT cursor is a white frame with a black line inside it: white is no track's colour, and the black keeps it

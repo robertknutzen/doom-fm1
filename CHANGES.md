@@ -17,6 +17,8 @@ The first version, forked from OPLBOX at cd008e1.
   `fl_plain_window_init` sets up and nothing called. Every slot read as empty after a save.
 - The USB name is `DOOMed FM-1` (MIDI port and audio device), not `Felucca`.
 - The EDIT cursor is a white frame with a black line inside, not orange: track 2 is orange too.
+- Steps with notes show the beat too: off the quarter notes (all but 1, 5, 9, 13) a filled step is 5/8 of its
+  track's colour, on them the full colour, so a full row still shows where each beat starts. Muted, two greys.
 - EDIT: the gate set with K2 carries on to the next notes entered on empty steps, not back to 2.
 - The manual starts with Getting started: a beat, a riff, play, save and load, with screenshots from the simulator
   (`tools/manual_shots.sh`, `tests/script_start.txt`, also run by `tests/run_host.sh`).
