@@ -16,9 +16,13 @@
  *
  * The app (doomed.c) includes this file first and supplies:
  *   static void app_audio(int32_t *out, uint32_t n)   audio ISR: n stereo frames, L R L R, Q15 (+-32767), out is zero
+ *   sync_on, sync_mark[HALF_FRAMES]                   PO SYNC: with sync_on set, the jack's left channel plays
+ *                                                     sync_mark (1 high, 0 silent) instead of the mix, at full scale
+ *                                                     whatever MASTER is; USB audio still gets the mix on both
  *   static void app_main(void)                        never returns; calls platform_poll() often (every few ms)
  *   static void app_usb_cmd(const uint8_t *d, uint32_t n)   main loop: a SysEx frame in the updater's framing that is
  *                                                     not the updater's (d decoded, cmd d[2], body from d + 6)
+ *                                                     (answers with app_usb_reply, below)
  *   static const char *app_crash_note(uint32_t i)     the crash screen: line i (0, 1) of what the app was doing, or 0
  *                                                     for none; called from the fault handler, so it only reads memory
  */
@@ -260,9 +264,29 @@ extern void isr_timer5(void);
 static int32_t abuf[2u * HALF_WORDS] __attribute__((aligned(4)));
 static volatile int32_t master_q12 = 2048;
 static void app_audio(int32_t *out, uint32_t n);
+static uint8_t sync_mark[HALF_FRAMES];
+static volatile uint32_t sync_on;
 static void app_main(void);
 static void app_usb_cmd(const uint8_t *d, uint32_t n);
 static const char *app_crash_note(uint32_t i);
+
+/* the app's answer to one of its own commands, in the updater's framing (F0 pack7(00 59 cmd len24 body chk) F7),
+ * body up to USB_REPLY_MAX bytes; main loop only. 0 sent, -1 not (no USB, or the host stopped reading) */
+#define USB_REPLY_MAX 300u
+static int app_usb_reply(uint32_t cmd, const uint8_t *body, uint32_t n)
+{
+    static uint8_t m[7u + USB_REPLY_MAX], w[2u + (8u * (7u + USB_REPLY_MAX) + 6u) / 7u];
+    uint32_t i, s = 0, k;
+    if (n > USB_REPLY_MAX) return -1;
+    m[0] = 0; m[1] = 0x59; m[2] = (uint8_t)cmd;
+    m[3] = (uint8_t)n; m[4] = (uint8_t)(n >> 8); m[5] = (uint8_t)(n >> 16);
+    for (i = 0; i < n; i++) { m[6u + i] = body[i]; s += body[i]; }
+    m[6u + n] = (uint8_t)~s;
+    w[0] = 0xF0;
+    k = 1u + ota_pack7(m, 7u + n, w + 1);
+    w[k++] = 0xF7;
+    return ota_wire_send(w, k);
+}
 
 void fm1_alnk0_irq(void)                       /* via isr_alnk0 (bsp/chip/fm1_isr.S) */
 {
@@ -289,6 +313,10 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (bsp/chip/fm1_is
             int32_t v = (o[i] * master_q12) >> 12;
             o[i] = (v > 32767 ? 32767 : v < -32767 ? -32767 : v) * 128;    /* * 256 >> 1: the -6 dBFS ceiling */
         }
+        if (sync_on)                                /* PO SYNC: the pulse on the left, the sound on the right */
+            for (i = 0; i < HALF_FRAMES; i++)
+                o[2u * i] = sync_mark[i] ? -32767 * 256 : 0;  /* full scale, negative: the FM-1's output inverts,
+                                                               * and a PO wants the pulse to rise (recorded) */
         fm1_audio_ack_half();
     }
     in_audio = 0;

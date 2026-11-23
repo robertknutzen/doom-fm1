@@ -52,6 +52,9 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
 #ifdef DOOMSFX
 #include "doomsfx.h"                          /* build SFX=path: sound effects from a WAD (tools/doomsfx.py) */
 #endif
+#ifdef SHIPPED_PROJECTS
+#include "shipped.h"                          /* build PROJECT=a.dmp,...: projects for empty slots (tools/fm1_projects.py) */
+#endif
 #ifdef DOOMFACE
 #include "doomface.h"                         /* build FACE=path: Doom's face from your WAD (tools/doomface.py) */
 #define DOOMFACE_BOX_Y 1                      /* the face's box in the bar: the bar's full height for Doom's face */
@@ -68,9 +71,10 @@ static seq_project prj __attribute__((section(".pool")));   /* the project being
 static struct { uint8_t ver, midi_block, clock_ext, single, slot, key_vel, voices, count_in; } set = { 1, 0, 0, 0, 0, 100, 9, 0 };
 /* voices: 9, 12, 15 or 18 (a byte that was padding: settings from before it read 0, which is 9). count_in: REC's
  * take, 0 at once, 1 or 2 bars of clicks, 3 waiting for a note or MIDI Start (the last padding byte); its bit 7 is
- * SONG mode (PLAY plays the song) */
+ * SONG mode (PLAY plays the song), bit 6 PO SYNC (a pulse on the left channel, 2 a quarter note) */
 #define COUNT_IN() (set.count_in & 3u)
 #define SONG_MODE() ((uint32_t)set.count_in >> 7)
+#define SYNC_OUT() (((uint32_t)set.count_in >> 6) & 1u)
 
 static volatile uint32_t chip_run;            /* 1: the ISR generates sound (main writes, ISR reads) */
 static volatile uint32_t audio_us;            /* the last ISR's render time, for the screen */
@@ -185,11 +189,24 @@ static uint32_t ext_left;                     /* external: ticks of the current 
 static uint32_t ext_gap;                      /* external: native samples since the last clock */
 static volatile uint32_t ext_per;             /* external: samples a clock, Q8, smoothed; 0: not known yet */
 
+/* PO SYNC: a pulse every eighth note (2 a quarter, as Pocket Operators and Volcas take it) while the sequencer
+ * plays, counted on its own from the start so pattern changes do not break the spacing; none while counting in */
+static uint32_t sync_n;                       /* (ISR) ticks since play began */
+static uint32_t sync_due;                     /* (ISR) a pulse starts with the next output frame */
+static void tick(void)                        /* (ISR) one tick of the sequencer, and the sync pulse on its eighths */
+{
+    if (sq.playing && sq.cue != 1u) {
+        if (sync_n % (SEQ_PPQN / 2u) == 0u) sync_due = 1;
+        sync_n++;
+    }
+    seq_tick(&sq);
+}
+
 static void transport(uint32_t what)          /* (ISR) 0 stop, 1 start from the top, 2 continue */
 {
-    if (what == 1u) { seq_start(&sq); tick_acc = 0; ext_left = 0; }
+    if (what == 1u) { seq_start(&sq); tick_acc = 0; ext_left = 0; sync_n = 0; }
     else if (what == 2u) seq_continue(&sq);
-    else seq_stop(&sq);
+    else { seq_stop(&sq); sync_n = 0; }
 }
 /* (ISR) PLAY: count 0 at once, 1 or 2 bars counted in, 3 waiting; take: steps until REC ends (0: never) */
 #define CLICK_HI 76u                          /* the count-in: the percussion bank's high wood block, then the low */
@@ -197,7 +214,7 @@ static void transport(uint32_t what)          /* (ISR) 0 stop, 1 start from the 
 static void play(uint32_t count, uint32_t take)
 {
     seq_cue(&sq, count >= 3u ? SEQ_CUE_WAIT : count, take);
-    tick_acc = 0; ext_left = 0;
+    tick_acc = 0; ext_left = 0; sync_n = 0;
 }
 
 static void note_in(uint32_t t, uint32_t n, uint32_t v)   /* (ISR) a key or a MIDI note on track t */
@@ -252,8 +269,8 @@ static void midi_in(void)                     /* (ISR) everything that has come 
                 ext_gap = 0;
                 spt_q16 = ext_per ? ext_per << 6 : SPT_Q16(120u);
                 if (sq.playing || sq.cue == 1u) {
-                    while (ext_left) { seq_tick(&sq); ext_left--; }
-                    seq_tick(&sq);
+                    while (ext_left) { tick(); ext_left--; }
+                    tick();
                     ext_left = 3; tick_acc = spt_q16;
                 }
             }
@@ -320,11 +337,11 @@ static void refill(void)                      /* (ISR) the next block of native 
         if (!set.clock_ext) {
             uint32_t bpm = seq_bpm(&prj);
             if (bpm != spt_bpm) { spt_bpm = bpm; spt_q16 = SPT_Q16(bpm); }
-            while (tick_acc < (1u << 16)) { seq_tick(&sq); tick_acc += spt_q16; }
+            while (tick_acc < (1u << 16)) { tick(); tick_acc += spt_q16; }
             k = tick_acc >> 16;
         } else {
             spt_bpm = 0;
-            while (ext_left && tick_acc < (1u << 16)) { seq_tick(&sq); ext_left--; tick_acc += spt_q16; }
+            while (ext_left && tick_acc < (1u << 16)) { tick(); ext_left--; tick_acc += spt_q16; }
             if (ext_left) k = tick_acc >> 16;
         }
         if (k > NAT_CHUNK) k = NAT_CHUNK;
@@ -357,6 +374,10 @@ static inline int32_t next_native(void)
     return nat[nat_rd++];
 }
 
+/* PO SYNC's pulse, 4.3 ms high (a PO's own, recorded from its jack): app_audio marks its frames in sync_mark; platform.c puts them on the left channel
+ * after the USB tap and the MASTER knob (sync_on), so the recording stays mono and the pulse keeps its level */
+#define SYNC_FRAMES 190u
+static uint32_t sync_left;                    /* (ISR) frames of the pulse still to play */
 static void app_audio(int32_t *out, uint32_t n)
 {
     uint32_t i, t0 = fm1_ticks();
@@ -381,7 +402,11 @@ static void app_audio(int32_t *out, uint32_t n)
         if (s > 32767) s = 32767; else if (s < -32768) s = -32768;
         out[2u * i] += s;
         out[2u * i + 1u] += s;
+        if (sync_due) { sync_due = 0; sync_left = SYNC_FRAMES; }
+        sync_mark[i] = sync_left != 0u;
+        if (sync_left) sync_left--;
     }
+    sync_on = SYNC_OUT();
     audio_us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
     /* over budget a quarter second in a row: the sound stops itself, so the main loop, USB and the
      * updater keep the device reachable (OPLBOX 0.1 on hardware: 100 %+ and the hub could not talk to it) */
@@ -526,14 +551,48 @@ static void project_read(uint32_t i)          /* (slot_used) into prj */
 {
     memcpy(&prj, slot_ptr(i) + SLOT_HDR, sizeof prj);
 }
+static uint32_t usb_staged;                   /* bytes a USB restore has written into slot_buf (0: none) */
+static int project_write(uint32_t i)          /* prj into slot i (the sound off meanwhile, or not started) */
+{
+    usb_staged = 0;                           /* slot_buf is SAVE's now: a restore under way must start again */
+    memcpy(slot_buf + SLOT_HDR, &prj, sizeof prj);
+    wr32(slot_buf, SLOT_MAGIC); wr32(slot_buf + 4, sizeof prj); wr32(slot_buf + 8, crc32(slot_buf + SLOT_HDR, sizeof prj)); wr32(slot_buf + 12, 1);
+    return slot_program(i, slot_buf, SLOT_HDR + sizeof prj);
+}
+#ifdef SHIPPED_PROJECTS
+typedef char shipped_fit[SHIPPED_PRJ_SIZE == sizeof prj ? 1 : -1];   /* built from projects of another version */
+static uint32_t shipped_unpack(const uint8_t *z, uint32_t zn, uint8_t *out)   /* -> bytes, 0 if it does not fit */
+{
+    uint32_t i = 0, o = 0, n;
+    while (i + 2u <= zn) {
+        n = (uint32_t)z[i] | (uint32_t)z[i + 1] << 8; i += 2;
+        if (n > zn - i || o + n > SLOT_SIZE) return 0;
+        while (n--) out[o++] = z[i++];
+        if (i + 2u > zn) return 0;
+        n = (uint32_t)z[i] | (uint32_t)z[i + 1] << 8; i += 2;
+        if (o + n > SLOT_SIZE) return 0;
+        while (n--) out[o++] = 0;
+    }
+    return o;
+}
+static uint32_t shipped_install(void)         /* at power-on: each built-in project into its slot if empty; -> the
+                                               * slots written, a bit each */
+{
+    uint32_t i, n, done = 0;
+    for (i = 0; i < SHIPPED_N && i < N_SLOTS; i++) {
+        if (slot_used(i)) continue;
+        n = shipped_unpack(SHIPPED[i], SHIPPED_ZLEN[i], slot_buf);
+        if (n == SLOT_HDR + sizeof prj && !slot_program(i, slot_buf, n) && slot_used(i)) done |= 1u << i;
+    }
+    return done;
+}
+#endif
 static int project_save(uint32_t i)
 {
     int rc;
     chip_off();
     seq_stop(&sq);                            /* (its notes end; the chip keeps its state) */
-    memcpy(slot_buf + SLOT_HDR, &prj, sizeof prj);
-    wr32(slot_buf, SLOT_MAGIC); wr32(slot_buf + 4, sizeof prj); wr32(slot_buf + 8, crc32(slot_buf + SLOT_HDR, sizeof prj)); wr32(slot_buf + 12, 1);
-    rc = slot_program(i, slot_buf, SLOT_HDR + sizeof prj);
+    rc = project_write(i);
     chip_run = 1;
     return rc;
 }
@@ -851,8 +910,8 @@ static void draw_scope(void)
 }
 
 /* ---- the menu (GLO) */
-enum { M_BLOCK, M_CLOCK, M_COUNT, M_SINGLE, M_VOICES, M_VEL, M_SAVE, M_LOAD, M_COPY, M_CLRTRK, M_CLRPAT, M_NEW, M_ITEMS };
-static const char *const M_NAME[M_ITEMS] = { "MIDI CHANNELS", "CLOCK", "COUNT IN", "2ND VOICES", "VOICES", "KEY VELOCITY", "SAVE TO SLOT", "LOAD SLOT",
+enum { M_BLOCK, M_CLOCK, M_SYNC, M_COUNT, M_SINGLE, M_VOICES, M_VEL, M_SAVE, M_LOAD, M_COPY, M_CLRTRK, M_CLRPAT, M_NEW, M_ITEMS };
+static const char *const M_NAME[M_ITEMS] = { "MIDI CHANNELS", "CLOCK", "PO SYNC", "COUNT IN", "2ND VOICES", "VOICES", "KEY VELOCITY", "SAVE TO SLOT", "LOAD SLOT",
                                              "COPY PATTERN TO", "CLEAR TRACK", "CLEAR PATTERN", "NEW PROJECT" };
 #define M_ROWS 10u                            /* the lines the view shows; the menu scrolls to keep m_sel in them */
 static uint32_t m_top, m_sel, m_slot, m_copy, m_armed, m_armed_until;   /* the line; SAVE / LOAD's slot; COPY's target; a line waiting for ENV again */
@@ -864,6 +923,7 @@ static void menu_value(char *s, uint32_t i)
     switch (i) {
     case M_BLOCK: cat(s, BLOCK[set.midi_block & 3u]); break;
     case M_CLOCK: cat(s, set.clock_ext ? "EXTERNAL" : "INTERNAL"); break;
+    case M_SYNC: cat(s, SYNC_OUT() ? "ON" : "OFF"); break;
     case M_COUNT: { static const char *const COUNT[4] = { "OFF", "1 BAR", "2 BARS", "WAIT" }; cat(s, COUNT[COUNT_IN()]); break; }
     case M_SINGLE: cat(s, set.single ? "OFF" : "ON"); break;
     case M_VOICES: catn(s, set.voices, 2); break;
@@ -1097,7 +1157,7 @@ static void leds(uint32_t lfo)
  * 10 external clock, 11 the slot, 12 the pattern queued (255 none), 13 notes cut, 14 selected track, 15 second
  * voices off, 16 key velocity, 17 the solo mask, 18 the voice count, 19 the cue (1 counting in, 2 waiting), 20 REC
  * armed, 21 COUNT IN, 22 the song playing (song mode in the player), 23 its row, 24 the row's pass, 25 the song's rows,
- * 26 LOOP, 27 SONG mode, 28 the song's cursor. A 3: slot B holds a project. A 5: song row B, pattern | passes << 8 |
+ * 26 LOOP, 27 SONG mode, 28 the song's cursor, 29 PO SYNC. A 3: slot B holds a project. A 5: song row B, pattern | passes << 8 |
  * mutes << 16. A 6 (built with SFX=): C 0 the sound voices playing (a bit each), 1 sounds started, 2 1 if sound B
  * plays. */
 static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
@@ -1111,11 +1171,11 @@ static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
         return c < 7u ? v[c] : 0u;
     }
     if (a == 2u) {
-        const uint32_t v[29] = { sq.playing, sq.pat, seq_bpm(&prj), prj.swing, oplv_used(&eng), sq.rec, view, edit, cur, set.midi_block,
+        const uint32_t v[30] = { sq.playing, sq.pat, seq_bpm(&prj), prj.swing, oplv_used(&eng), sq.rec, view, edit, cur, set.midi_block,
                                  set.clock_ext, set.slot, sq.next_pat, eng.stolen, sel, set.single, set.key_vel, sq.solo, eng.limit,
                                  sq.cue, rec_arm, COUNT_IN(), sq.song_on, sq.song_row, sq.song_pass, prj.song_n, prj.song_loop,
-                                 SONG_MODE(), song_cur };
-        return c < 29u ? v[c] : 0u;
+                                 SONG_MODE(), song_cur, SYNC_OUT() };
+        return c < 30u ? v[c] : 0u;
     }
     if (a == 3u && b < N_SLOTS) return (uint32_t)slot_used(b);
     if (a == 5u && b < SEQ_SONG_ROWS) return prj.song[b][0] | (uint32_t)prj.song[b][1] << 8 | (uint32_t)prj.song[b][2] << 16;
@@ -1130,7 +1190,61 @@ static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
 }
 #endif
 static const char *app_crash_note(uint32_t i) { (void)i; return 0; }
-static void app_usb_cmd(const uint8_t *d, uint32_t n) { (void)d; (void)n; }   /* no SysEx commands of its own */
+/* ---- project backup over USB (tools/fm1_projects.py), in the updater's framing: cmd d[2], the body from d + 6.
+ * A slot's image is what flash holds: the 16-byte header (magic, length, CRC-32, version) and the project.
+ *   0x60 INFO                       -> 1, slots, the project's size (u32), a bit a used slot
+ *   0x61 READ slot off(u32) n(u16)  -> status, slot, off(u32), n bytes of the slot's image (n <= 256)
+ *   0x62 WRITE slot off(u32) data   -> status: data into the staging buffer at off (a write starts at 0)
+ *   0x63 COMMIT slot                -> status: the buffer, if it is a whole project (magic, length, CRC), into the
+ *                                      slot. The sound stops for the write, as SAVE; the project playing stays
+ * status 0 ok, 1 bad request, 2 slot empty, 3 not a project of this firmware, 4 the write failed. Integers are
+ * little-endian. */
+#define USB_INFO 0x60u
+#define USB_READ 0x61u
+#define USB_WRITE 0x62u
+#define USB_COMMIT 0x63u
+static void app_usb_cmd(const uint8_t *d, uint32_t n)
+{
+    static uint8_t r[8u + 256u];
+    const uint8_t *b = d + 6;
+    uint32_t len = n - 7u, cmd = d[2], slot = len ? b[0] : 0xFFu, off = len >= 5u ? rd32(b + 1) : 0u, i, k;
+    if (cmd == USB_INFO) {
+        r[0] = 1; r[1] = N_SLOTS; wr32(r + 2, sizeof prj); r[6] = 0;
+        for (i = 0; i < N_SLOTS; i++) r[6] |= (uint8_t)(slot_used(i) << i);
+        app_usb_reply(cmd, r, 7);
+    } else if (cmd == USB_READ) {
+        k = len >= 7u ? (uint32_t)b[5] | (uint32_t)b[6] << 8 : 0u;
+        r[0] = slot >= N_SLOTS || len < 7u || k > 256u || off > SLOT_SIZE || k > SLOT_SIZE - off ? 1u
+             : !slot_used(slot) ? 2u : 0u;
+        r[1] = (uint8_t)slot; wr32(r + 2, off);
+        if (r[0]) k = 0;
+        for (i = 0; i < k; i++) r[6u + i] = slot_ptr(slot)[off + i];
+        app_usb_reply(cmd, r, 6u + k);
+    } else if (cmd == USB_WRITE) {
+        k = len >= 5u ? len - 5u : 0u;
+        r[0] = slot >= N_SLOTS || len < 5u || off > SLOT_SIZE || k > SLOT_SIZE - off ? 1u : 0u;
+        if (!r[0]) {
+            if (!off) usb_staged = 0;
+            for (i = 0; i < k; i++) slot_buf[off + i] = b[5u + i];
+            if (off + k > usb_staged) usb_staged = off + k;
+        }
+        app_usb_reply(cmd, r, 1);
+    } else if (cmd == USB_COMMIT) {
+        uint32_t plen = rd32(slot_buf + 4);
+        r[0] = slot >= N_SLOTS ? 1u
+             : rd32(slot_buf) != SLOT_MAGIC || plen != sizeof prj || usb_staged < SLOT_HDR + plen ||
+               crc32(slot_buf + SLOT_HDR, plen) != rd32(slot_buf + 8) ? 3u : 0u;
+        if (!r[0]) {
+            chip_off();
+            seq_stop(&sq);
+            r[0] = slot_program(slot, slot_buf, SLOT_HDR + plen) ? 4u : 0u;
+            chip_run = 1;
+            if (!r[0]) { m_slot = slot; say("PROJECT RESTORED"); }
+        }
+        usb_staged = 0;
+        app_usb_reply(cmd, r, 1);
+    }
+}
 
 static void app_main(void)
 {
@@ -1153,7 +1267,18 @@ static void app_main(void)
     if (set.voices < 9u || set.voices > OPLV_VOICES || set.voices % 3u) set.voices = 9;
     if (set.slot > N_SLOTS) set.slot = 0;
     if (set.key_vel < 1u || set.key_vel > 127u) set.key_vel = 100;
-    set.count_in &= 0x83u;
+    set.count_in &= 0xC3u;
+#ifdef SHIPPED_PROJECTS
+    {   uint32_t w = shipped_install();       /* with no project loaded, the first written is the one played; with a
+                                               * song, in SONG mode */
+        if (w && !set.slot) {
+            for (i = 0; !(w >> i & 1u); i++) { }
+            set.slot = (uint8_t)(i + 1u);
+            if (((const seq_project *)(slot_ptr(i) + SLOT_HDR))->song_n) set.count_in |= 0x80u;
+            set_dirty = 1; t_change = fm1_ms;
+        }
+    }
+#endif
     seq_project_init(&prj);
     if (set.slot && slot_used(set.slot - 1u)) { project_read(set.slot - 1u); project_fix(); }
     else set.slot = 0;
@@ -1229,7 +1354,8 @@ static void app_main(void)
                 switch (m_sel) {
                 case M_BLOCK: set.midi_block = (uint8_t)clampi(set.midi_block + k1, 0, 3); set_dirty = 1; break;
                 case M_CLOCK: set.clock_ext = k1 > 0; set_dirty = 1; break;
-                case M_COUNT: set.count_in = (uint8_t)((set.count_in & 0x80u) | (uint32_t)clampi((int32_t)COUNT_IN() + k1, 0, 3)); set_dirty = 1; break;
+                case M_SYNC: set.count_in = (uint8_t)((set.count_in & ~0x40u) | (k1 > 0 ? 0x40u : 0u)); set_dirty = 1; break;
+                case M_COUNT: set.count_in = (uint8_t)((set.count_in & 0xC0u) | (uint32_t)clampi((int32_t)COUNT_IN() + k1, 0, 3)); set_dirty = 1; break;
                 case M_SINGLE: set.single = k1 < 0; ev_post(EV_SINGLE, 0, set.single, 0); set_dirty = 1; break;
                 case M_VOICES: {                  /* the engine again with the new count: sounding notes stop, the
                                                    * sequencer plays on */

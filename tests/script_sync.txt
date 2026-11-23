@@ -1,0 +1,16 @@
+# tests/run_host.sh: PO SYNC (GLO). Buttons: 7 GLO 12 PLAY; encoders: 0 SELECT 2 K1. Checks "T is A B C V" read
+# doomed.c's host_cell: A 2 the state (0 playing, 29 PO SYNC). tests/check_sync.py then reads build/host/sync-jack.wav:
+# the pulses on the left every eighth note at 120 BPM while it plays, none while stopped or with PO SYNC off.
+100 btn 7
+200 enc 0 2
+250 enc 2 1
+300 is 2 0 29 1
+1000 btn 12
+1050 is 2 0 0 1
+3000 btn 12
+3050 is 2 0 0 0
+3500 enc 2 -1
+3550 is 2 0 29 0
+3600 btn 12
+4500 btn 12
+5000 is 2 0 0 0

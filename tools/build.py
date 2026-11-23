@@ -4,7 +4,7 @@
 """Build DOOMed (a fork of OPLBOX, which is based on Dinghy by zvenson, on felucca-bsp's chip and board layer in
 firmware/bsp/): the app, the update loader and an installable .fwsc package.
 
-  tools/build.py GENMIDI=path [FACE=path] [SFX=path] [--release X.Y[-suffix]]
+  tools/build.py GENMIDI=path [FACE=path] [SFX=path] [PROJECT=a.dmp[,b.dmp...]] [--release X.Y[-suffix]]
 
 GENMIDI (an argument, --genmidi, or the environment variable) is a WAD with a GENMIDI lump or the lump as an .op2
 file: the instrument bank built into the firmware (tools/genmidi2c.py makes build/gen/genmidi.h from it; none is in
@@ -16,6 +16,10 @@ FACE (optional, the same three ways) is a Doom WAD: the status bar then shows Do
 SFX (optional, the same three ways) is a Doom WAD: its sound effects then play on the drum track from key 82
 (tools/doomsfx.py makes build/gen/doomsfx.h). Freedoom's WAD (BSD-3-Clause) may go into a release; any other WAD's
 sounds are its owner's, so a release build refuses them.
+
+PROJECT (optional, the same three ways) is one or more project files, comma-separated (tools/fm1_projects.py backup
+makes them): slot 1, 2, ... get them at power-on, each only when its slot is empty (tools/fm1_projects.py header
+makes build/gen/shipped.h). A project's notes are whoever wrote them: build in only what you may give away.
 
 Outputs in build/: doomed.bin (app), loader/ota.bin (update loader),
 doomed.fwsc (package; doomed-X.Y.fwsc with --release X.Y). See README.md for the toolchain and the SDK.
@@ -65,6 +69,7 @@ SDK_SHA256 = {
 
 DOOMFACE = False                 # FACE=path given: the bar draws doomface.h (main)
 DOOMSFX = False                  # SFX=path given: the drum track plays doomsfx.h (main)
+SHIPPED = False                  # PROJECT= given: empty slots get shipped.h's projects (main)
 PRODUCT = "FM-1_950"                # DOOMed: 95N, not on the hub (the installers resume update loaders named FM-1_9NN)
 VERSION = None                      # APP_VER for release builds
 
@@ -174,7 +179,8 @@ def build_app():
     # dinghy tools/build.py; OPLBOX 0.4.1 dropped off USB on every SysEx). The OPL core, the budget, is its own
     # object at -O2.
     flags = [*CFLAGS, *inc, f'-DFELUCCA_ID="{PRODUCT}"', f'-DAPP_VER="{VERSION or "0.0"}"', f"-DDBOPL2_SCOPE_N={SCOPE_N}",
-             *(["-DDOOMFACE=1"] if DOOMFACE else []), *(["-DDOOMSFX=1"] if DOOMSFX else [])]
+             *(["-DDOOMFACE=1"] if DOOMFACE else []), *(["-DDOOMSFX=1"] if DOOMSFX else []),
+             *(["-DSHIPPED_PROJECTS=1"] if SHIPPED else [])]
     core = [*[f for f in CFLAGS if f != "-Os"], "-O2", *inc, "-DDBOPL2_ON_DEVICE", f"-DDBOPL2_SCOPE_N={SCOPE_N}"]
     tc_all(("cc", "-c", BSP / "chip" / "crt0.S", "-o", OUT / "crt0.o"),
            ("cc", "-c", BSP / "chip" / "fm1_vec.S", "-o", OUT / "fm1_vec.o"),
@@ -306,18 +312,20 @@ def mmio_check():
 
 
 def main():
-    global PRODUCT, VERSION, DOOMFACE, DOOMSFX
+    global PRODUCT, VERSION, DOOMFACE, DOOMSFX, SHIPPED
     ap = argparse.ArgumentParser()
     ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_9XY, version string X.Y")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
     ap.add_argument("--genmidi", help="a WAD with a GENMIDI lump, or the lump as an .op2 file (default: $GENMIDI)")
     ap.add_argument("--face", help="a Doom WAD: the bar shows its status-bar face (tools/doomface.py; default: $FACE)")
     ap.add_argument("--sfx", help="a Doom WAD: the drum track plays its sound effects (tools/doomsfx.py; default: $SFX)")
-    ap.add_argument("assign", nargs="*", metavar="GENMIDI=path", help="the same, as make-style arguments (FACE=, SFX= too)")
+    ap.add_argument("--project", help="project files a.dmp[,b.dmp...]: slots 1, 2, ... get them when empty (default: $PROJECT)")
+    ap.add_argument("assign", nargs="*", metavar="GENMIDI=path", help="the same, as make-style arguments (FACE=, SFX=, PROJECT= too)")
     a = ap.parse_args()
     genmidi = a.genmidi or os.environ.get("GENMIDI")
     face = a.face or os.environ.get("FACE")
     sfx = a.sfx or os.environ.get("SFX")
+    project = a.project or os.environ.get("PROJECT")
     for kv in a.assign:
         if kv.startswith("GENMIDI="):
             genmidi = kv[len("GENMIDI="):]
@@ -325,8 +333,10 @@ def main():
             face = kv[len("FACE="):]
         elif kv.startswith("SFX="):
             sfx = kv[len("SFX="):]
+        elif kv.startswith("PROJECT="):
+            project = kv[len("PROJECT="):]
         else:
-            raise SystemExit(f"build: unknown argument {kv!r} (GENMIDI=path, FACE=path, SFX=path, --release X.Y)")
+            raise SystemExit(f"build: unknown argument {kv!r} (GENMIDI=path, FACE=path, SFX=path, PROJECT=a.dmp,..., --release X.Y)")
     if not genmidi:
         raise SystemExit("build: no GENMIDI. The instrument bank is not in the repository: give a WAD that has a GENMIDI\n"
                          "lump (doom.wad, doom2.wad, freedoom1.wad) or the lump as an .op2 file:\n"
@@ -355,6 +365,15 @@ def main():
             raise SystemExit("build: SFX= is not Freedoom's WAD: its sounds are its owner's, for your own unit: not in a "
                              "--release build (freedoom1.wad is BSD-3-Clause: tools/get_genmidi.sh keeps it in .cache/freedoom/)")
         DOOMSFX = True
+    (GEN / "shipped.h").unlink(missing_ok=True)        # nor projects
+    if project:                     # your projects, into the empty slots at power-on
+        files = [f for f in project.split(",") if f]
+        if len(files) > 6:
+            raise SystemExit("build: PROJECT: six slots, so at most six files")
+        if subprocess.run([sys.executable, str(SRC / "tools" / "fm1_projects.py"), "header", *files,
+                           "-o", str(GEN / "shipped.h")]).returncode:
+            raise SystemExit("build: PROJECT: not built in (above)")
+        SHIPPED = True
     print(f"genmidi  {Path(genmidi).name}, sha256 {hashlib.sha256(lump).hexdigest()[:16]}")
     name = "doomed.fwsc"
     if a.release:                   # one digit each: the identity has room for two (X.Y; a .Z only in the text)

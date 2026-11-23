@@ -95,6 +95,16 @@ rm -rf build/host/start && mkdir -p build/host/start
 HOST_SLOTS=build/host/start/slot build/host/doomed build/host/start/s tests/script_start.txt > build/host/start.txt || {
   grep FAIL build/host/start.txt >&2; echo "FAIL: tests/script_start.txt" >&2; exit 1; }
 echo "script_start: $(grep -c ': ok$' build/host/start.txt) checks passed (the manual's walkthrough)"
+# project backup (tools/fm1_projects.py) against the app's USB commands, and a project built in (PROJECT=): the
+# fixture is the slot tests/script_seq.txt saved
+mkdir -p build/host/shipgen
+python3 tools/fm1_projects.py header build/host/slots/slot1.dmp -o build/host/shipgen/shipped.h
+cc -Ibuild/host/shipgen ${HOST_CC#cc } -DSHIPPED_PROJECTS=1 -o build/host/doomed_ship firmware/src/doomed.c firmware/src/dbopl2.c
+python3 tests/projects_test.py build/host/slots/slot1.dmp build/host/doomed build/host/doomed_ship build/host/projects
+# PO SYNC (tests/script_sync.txt): turned on in GLO, a pulse on the jack's left every eighth note while it plays
+build/host/doomed build/host/sync tests/script_sync.txt > build/host/sync.txt || {
+  grep FAIL build/host/sync.txt >&2; echo "FAIL: tests/script_sync.txt" >&2; exit 1; }
+python3 tests/check_sync.py
 # the sound effects (tests/script_sfx.txt): built again with them, from SFX= or else Freedoom's WAD in .cache/
 # (tools/get_genmidi.sh keeps it there). The FX window, the choke, a key with no sound, MIDI channel 10, note-off and
 # all notes off, step entry and a mute; then the WAV: sound while they play, silence after

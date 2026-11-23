@@ -77,6 +77,10 @@ saved or loaded last is loaded again.
 3. Press **ENV**. The line asks `ENV: SURE?`, because loading replaces what you have.
 4. Press **ENV** again within three seconds. The top line reads `PROJECT LOADED`.
 
+To keep projects on a computer, or move them between FM-1s, `tools/fm1_projects.py` backs slots up to files and
+restores them over USB (see the README). A restore stops the sound for about half a second, as SAVE does, and the
+top line reads `PROJECT RESTORED`; load the slot to play it.
+
 The rest of this manual goes through each part in detail.
 
 ## The screen
@@ -243,6 +247,7 @@ seconds.
 | --- | --- |
 | MIDI CHANNELS | which four channels play tracks 2-5: 1-4, 5-8, 9-12, 13-16. Channel 10 is always the drums, so the 9-12 block reaches only three tracks |
 | CLOCK | INTERNAL, or EXTERNAL: MIDI clock (USB or TRS) drives the sequencer, MIDI start/continue/stop control it, and PLAY does nothing |
+| PO SYNC | ON: the left channel of the jack carries a sync pulse (4.3 ms, rising, every eighth note, two a quarter note) while the sequencer plays, for a Pocket Operator's SY modes or a Volca's sync in; the sound is on the right. The pulse plays at full level whatever MASTER is. Pulses start with the first step, after a count-in, and follow the clock, internal or external. USB audio still gets the sound on both channels |
 | COUNT IN | what PLAY does with REC armed: OFF, 1 BAR or 2 BARS of clicks, or WAIT for a note or MIDI Start (see [Recording a take](#recording-a-take)) |
 | 2ND VOICES | ON: double-voice instruments use two voices, as in Doom. OFF: one, so more notes fit |
 | VOICES | 9, 12, 15 or 18. Nine is Doom on an OPL2 (a Sound Blaster); more run a second OPL2, as Doom's OPL3 mode had 18. More voices cost CPU while they sound: watch the CPU figure (keep it under 85 %). Changing it stops the notes that sound; the pattern plays on |
@@ -253,7 +258,7 @@ seconds.
 | CLEAR TRACK / CLEAR PATTERN | the selected track in this pattern / every track in this pattern |
 | NEW PROJECT | an empty project, 120 BPM, the default patches: E1M1's (2 Distortion Guitar, 3 Overdriven Guitar, 4 picked Electric Bass an octave down), 5 String Ensemble |
 
-The MIDI, clock, count-in, voice, voice count and velocity settings, and the slot last saved or loaded, survive power-off.
+The MIDI, clock, PO sync, count-in, voice, voice count and velocity settings, and the slot last saved or loaded, survive power-off.
 The slot is loaded again at power-on. Changes made after the last save are not kept: save before switching off.
 
 ## MIDI

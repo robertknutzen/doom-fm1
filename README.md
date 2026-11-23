@@ -78,6 +78,22 @@ demons) from a Doom WAD at build time (`tools/doomsfx.py`, which lists them). Th
 `.cache/freedoom/`) has its own recordings under the same names, and a release build may carry them. Any other WAD's
 sounds are its owner's: `--release` refuses them.
 
+## Projects: backup, restore, and built in (optional)
+
+```sh
+python3 tools/fm1_projects.py list                        # which of the six slots are used
+python3 tools/fm1_projects.py backup                      # every used slot -> projects/slotN.dmp
+python3 tools/fm1_projects.py restore projects/slot1.dmp 4  # a file into slot 4 (asks before replacing a used one)
+./build.sh GENMIDI=~/doom1.wad PROJECT=projects/mine.dmp  # built in: slot 1 gets it at power-on, if empty
+```
+
+`tools/fm1_projects.py` talks to the FM-1 running DOOMed over USB-MIDI. A `.dmp` file is a slot exactly as the
+flash holds it (header, CRC, project), the same as the host simulator's slot files. `PROJECT=` takes one file or
+several, comma-separated, for slots 1, 2, ...: at power-on each goes into its slot only when that slot is empty, so
+nobody's saved work is overwritten, and on an FM-1 with no project loaded the first becomes the current one (in
+SONG mode if it has a song). Files from a firmware whose project format differs are refused, at the restore or at
+the build. `projects/*.dmp` is git-ignored: what you build in is yours to give away, or not.
+
 ## Build
 
 Linux x86-64 (macOS through Docker), Python 3 with Pillow, the JieLi toolchain and three files of the JieLi AC79 SDK:
@@ -151,6 +167,7 @@ refuse to install, so do not put upstream OPLBOX on such a unit.
 | `tools/gen_art.py` | the status bar's pixel art |
 | `tools/doomface.py` | Doom's status-bar face from your WAD, for `FACE=` |
 | `tools/doomsfx.py` | Doom's sound effects from a WAD, for `SFX=` |
+| `tools/fm1_projects.py` | back up and restore projects over USB; projects built in, for `PROJECT=` |
 | `tests/` | the host simulator and the tests above |
 
 ## Licence

@@ -95,9 +95,19 @@ static int midi_get(uint8_t *st, uint8_t *d1, uint8_t *d2)
 static void midi_send(uint32_t st, uint32_t d1, uint32_t d2) { printf("%6u ms  MIDI out %02X %u %u\n", fm1_ms, st, d1, d2); }
 
 static void app_audio(int32_t *out, uint32_t n);
+static uint8_t sync_mark[HALF_FRAMES];          /* PO SYNC: the left channel's pulse, as platform.c takes it */
+static volatile uint32_t sync_on;
 static uint32_t host_cell(uint32_t order, uint32_t row, uint32_t col);   /* the app: a pattern cell, whole */
 static void app_main(void);
 static void app_usb_cmd(const uint8_t *d, uint32_t n);
+static int app_usb_reply(uint32_t cmd, const uint8_t *body, uint32_t n)   /* printed: "usb-reply CMD HEX" */
+{
+    uint32_t i;
+    printf("%6u ms  usb-reply %02X ", fm1_ms, cmd);
+    for (i = 0; i < n; i++) printf("%02X", body[i]);
+    printf("\n");
+    return 0;
+}
 
 /* the script: at t ms, keys down (bit k = key k, 0 = F3), a button edge, a MIDI message. A script file (the second
  * argument) replaces it, a line each: "T keys MASK" (hex or decimal), "T btn ID", "T enc ID CLICKS", "T midi ST D1 D2",
@@ -108,7 +118,7 @@ static void app_usb_cmd(const uint8_t *d, uint32_t n);
  * other state (oplbox.c host_cell: 99, 98, 97, 96). "T usb CMD [HEX]" hands the app a SysEx frame in the updater's
  * framing (cmd CMD, the body HEX bytes) as the platform does, from platform_poll; its replies are printed */
 typedef struct { uint32_t t, keys; int btn; uint8_t st, d1, d2; int enc, clicks; int chk; uint32_t o, r, c, v, v2;
-                 uint32_t usb, usb_n; uint8_t body[128]; } host_ev_t;
+                 uint32_t usb, usb_n; uint8_t body[300]; } host_ev_t;
 enum { CHK_SAVE = 1, CHK_SAME, CHK_DIFFERS, CHK_NOTE, CHK_EMPTY, CHK_IS, CHK_WITHIN };
 static const host_ev_t SCRIPT0[] = {
     {200, 1u << 7, -1, 0, 0, 0, -1},                                /* C4 */
@@ -128,7 +138,7 @@ static uint32_t SHOT[16] = {3000, 6000};       /* HOST_SHOTS="ms,ms,...": these 
 static void read_script(const char *path)
 {
     static host_ev_t ev[4096];
-    char line[512], what[16];
+    char line[1024], what[16];
     FILE *f = fopen(path, "r");
     uint32_t n = 0;
     if (!f) { perror(path); exit(1); }
@@ -141,8 +151,8 @@ static void read_script(const char *path)
         else if (!strcmp(what, "btn")) { sscanf(line, "%*u %*s %d", &e.btn); }
         else if (!strcmp(what, "enc")) { sscanf(line, "%*u %*s %d %d", &e.enc, &e.clicks); }
         else if (!strcmp(what, "usb")) {
-            char hex[300] = "";
-            sscanf(line, "%*u %*s %x %299s", &a, hex);
+            char hex[620] = "";
+            sscanf(line, "%*u %*s %x %619s", &a, hex);
             e.usb = 0x100u | (a & 0xFFu);
             while (e.usb_n < sizeof e.body && sscanf(hex + 2u * e.usb_n, "%2x", &b) == 1) e.body[e.usb_n++] = (uint8_t)b;
         }
@@ -162,8 +172,8 @@ static void read_script(const char *path)
 }
 
 static const char *host_out = "build/host/doomed";
-static int16_t *wav;
-static uint32_t wav_n;
+static int16_t *wav, *jack;                     /* the USB audio; the jack's, written when PO SYNC was on */
+static uint32_t wav_n, jack_seen;
 
 static void write_ppm_as(const char *name)
 {
@@ -187,12 +197,12 @@ static void write_ppm(uint32_t t)
     printf("%6u ms  screen -> %s\n", t, name);
 }
 
-static void write_wav(void)
+static void write_wav_as(const char *suffix, const int16_t *wav)
 {
     char name[512];
     FILE *f;
     uint32_t bytes = wav_n * 4u, v[] = {16, 0x00020001u, FS, FS * 4u, 0x00100004u};
-    snprintf(name, sizeof name, "%s.wav", host_out);
+    snprintf(name, sizeof name, "%s%s.wav", host_out, suffix);
     if (!(f = fopen(name, "wb"))) { perror(name); exit(1); }
     fwrite("RIFF", 1, 4, f); bytes += 36; fwrite(&bytes, 4, 1, f); bytes -= 36;
     fwrite("WAVEfmt ", 1, 8, f); fwrite(v, 4, 5, f);
@@ -200,6 +210,11 @@ static void write_wav(void)
     fwrite(wav, 4, wav_n, f);
     fclose(f);
     printf("sound  -> %s (%u frames)\n", name, wav_n);
+}
+static void write_wav(void)
+{
+    write_wav_as("", wav);
+    if (jack_seen) write_wav_as("-jack", jack);   /* the left: PO SYNC's pulse, full scale and negative as written (MASTER aside) */
 }
 
 static void platform_poll(void)                 /* one call = one millisecond */
@@ -219,7 +234,7 @@ static void platform_poll(void)                 /* one call = one millisecond */
             host_failed += !ok;
         } else if (script[step].usb) {         /* 00 59 cmd len24 body ~sum(body), as ota_service hands it over */
             const host_ev_t *e = &script[step];
-            uint8_t d[160];
+            uint8_t d[320];
             uint32_t i, sum = 0;
             d[0] = 0; d[1] = 0x59; d[2] = (uint8_t)e->usb; d[3] = (uint8_t)e->usb_n; d[4] = d[5] = 0;
             for (i = 0; i < e->usb_n; i++) { d[6 + i] = e->body[i]; sum += e->body[i]; }
@@ -243,9 +258,12 @@ static void platform_poll(void)                 /* one call = one millisecond */
         memset(blk, 0, sizeof blk);
         app_audio(blk, HALF_FRAMES);
         wav = realloc(wav, (wav_n + HALF_FRAMES) * 4u);
+        jack = realloc(jack, (wav_n + HALF_FRAMES) * 4u);
+        jack_seen |= sync_on;
         for (i = 0; i < 2u * HALF_FRAMES; i++) {
             int32_t v = blk[i];                 /* (USB audio: taken before the MASTER knob) */
-            wav[2u * wav_n + i] = (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
+            wav[2u * wav_n + i] = jack[2u * wav_n + i] = (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
+            if (sync_on && !(i & 1u)) jack[2u * wav_n + i] = sync_mark[i / 2u] ? -32767 : 0;   /* as platform.c */
         }
         wav_n += HALF_FRAMES;
     }

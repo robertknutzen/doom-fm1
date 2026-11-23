@@ -5,7 +5,7 @@
 # 19 the cue (1 counting in, 2 waiting), 20 REC armed, 21 COUNT IN. A 1 0 6: drum notes started. 120 BPM: a bar 2 s.
 # COUNT IN: 1 BAR
 100 btn 7
-150 enc 0 2
+150 enc 0 3
 200 enc 2 1
 250 is 2 0 21 1
 300 btn 7

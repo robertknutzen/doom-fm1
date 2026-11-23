@@ -44,6 +44,15 @@ The first version, forked from OPLBOX at cd008e1.
   restarting its voice; velocity times the drum level. id's sounds are for your own unit; Freedoom's
   (`tools/get_genmidi.sh` now keeps `freedoom1.wad` in `.cache/freedoom/`) are BSD and a `--release` may carry them.
   Tested by `tests/script_sfx.txt`.
+- PO SYNC in the menu: the jack's left channel carries a 4.3 ms pulse every eighth note (2 a quarter, as Pocket
+  Operators and Volcas take it) while the sequencer plays, and the right the sound. The pulse ignores MASTER; USB
+  audio keeps the sound on both channels. Kept in a spare bit of the settings, so earlier settings still load.
+  Tested by `tests/script_sync.txt` and `tests/check_sync.py`.
+- Project backup over USB: `tools/fm1_projects.py` lists the slots, backs them up to `.dmp` files (a slot exactly
+  as flash holds it) and restores a file into a slot, through four SysEx commands of the app's own in the
+  updater's framing (INFO, READ, WRITE, COMMIT; a restore is checked for size and CRC before it is written).
+  `PROJECT=a.dmp[,b.dmp...]` in the build carries them: slot 1, 2, ... get them at power-on when empty. Tested by
+  `tests/projects_test.py` against the app in the simulator.
 - Package identity `FM-1_95N` (a private build, not on the hub), settings magic `DMED`, slot magic `DMPG`. OPLBOX's settings and songs
   are not read, and stay in flash until overwritten.
 
