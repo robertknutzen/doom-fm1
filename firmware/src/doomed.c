@@ -68,12 +68,12 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
 
 #define N_TRACKS SEQ_TRACKS
 static seq_project prj __attribute__((section(".pool")));   /* the project being played and edited (46 KB) */
-static struct { uint8_t ver, midi_block, clock_ext, single, slot, key_vel, voices, count_in; int8_t key_tr; uint8_t pad[3]; } set = { 2, 0, 0, 0, 0, 100, 9, 0, 0, {0} };
+static struct { uint8_t ver, midi_block, clock_ext, single, slot, key_vel, voices, count_in; int8_t key_tr; uint8_t boost, pad[2]; } set = { 2, 0, 0, 0, 0, 100, 9, 0, 0, 0, {0} };
 #define SET_OLD_LEN 8u                        /* the settings before KEY TRANSPOSE: the first eight bytes, which load as they were */
 /* voices: 9, 12, 15 or 18 (a byte that was padding: settings from before it read 0, which is 9). count_in: REC's
  * take, 0 at once, 1 or 2 bars of clicks, 3 waiting for a note or MIDI Start (the last padding byte); its bit 7 is
  * SONG mode (PLAY plays the song), bit 6 PO SYNC (a pulse on the left channel, 2 a quarter note). key_tr: KEY
- * TRANSPOSE, -12..12 semitones on the panel keys of tracks 2-5 */
+ * TRANSPOSE, -12..12 semitones on the panel keys of tracks 2-5. boost: BOOST, 0..4 (0, +3 .. +12 dB on the mix) */
 #define COUNT_IN() (set.count_in & 3u)
 #define SONG_MODE() ((uint32_t)set.count_in >> 7)
 #define SYNC_OUT() (((uint32_t)set.count_in >> 6) & 1u)
@@ -380,6 +380,20 @@ static inline int32_t next_native(void)
 /* PO SYNC's pulse, 4.3 ms high (a PO's own, recorded from its jack): app_audio marks its frames in sync_mark; platform.c puts them on the left channel
  * after the USB tap and the MASTER knob (sync_on), so the recording stays mono and the pulse keeps its level */
 #define SYNC_FRAMES 190u
+/* BOOST: the mix times 1.41 .. 4 (+3 .. +12 dB), the jack, the speaker and USB audio alike. Above the knee it bends
+ * towards full scale instead of clipping flat: x' = K + o (R / (o + R)), o the part over K, R the room left (a
+ * division only on loud samples). At 0 dB the mix is as it was, hard clipped at full scale. */
+static const uint16_t BOOST_Q8[5] = { 256, 362, 512, 724, 1024 };
+static volatile int32_t boost_q8 = 256;       /* (main writes, ISR reads) */
+#define CLIP_K 24576                          /* -2.5 dBFS */
+static inline int32_t soft_clip(int32_t x)
+{
+    const uint32_t r = 32767u - CLIP_K;
+    uint32_t o;                               /* at most 2^18 over: o * r stays in 32 bits */
+    if (x > CLIP_K) { o = (uint32_t)(x - CLIP_K); if (o > 0x3FFFFu) o = 0x3FFFFu; return CLIP_K + (int32_t)(o * r / (o + r)); }
+    if (x < -CLIP_K) { o = (uint32_t)(-x - CLIP_K); if (o > 0x3FFFFu) o = 0x3FFFFu; return -CLIP_K - (int32_t)(o * r / (o + r)); }
+    return x;
+}
 static uint32_t sync_left;                    /* (ISR) frames of the pulse still to play */
 static void app_audio(int32_t *out, uint32_t n)
 {
@@ -402,7 +416,7 @@ static void app_audio(int32_t *out, uint32_t n)
 #ifdef DOOMSFX
         if (sfx_mask) s += sfx_mix();
 #endif
-        if (s > 32767) s = 32767; else if (s < -32768) s = -32768;
+        s = boost_q8 == 256 ? (s > 32767 ? 32767 : s < -32768 ? -32768 : s) : soft_clip((s * boost_q8) >> 8);
         out[2u * i] += s;
         out[2u * i + 1u] += s;
         if (sync_due) { sync_due = 0; sync_left = SYNC_FRAMES; }
@@ -913,8 +927,8 @@ static void draw_scope(void)
 }
 
 /* ---- the menu (GLO) */
-enum { M_BLOCK, M_CLOCK, M_SYNC, M_COUNT, M_SINGLE, M_VOICES, M_VEL, M_TRANS, M_SAVE, M_LOAD, M_COPY, M_CLRTRK, M_CLRPAT, M_NEW, M_ITEMS };
-static const char *const M_NAME[M_ITEMS] = { "MIDI CHANNELS", "CLOCK", "PO SYNC", "COUNT IN", "2ND VOICES", "VOICES", "KEY VELOCITY", "KEY TRANSPOSE",
+enum { M_BLOCK, M_CLOCK, M_SYNC, M_COUNT, M_SINGLE, M_VOICES, M_VEL, M_TRANS, M_BOOST, M_SAVE, M_LOAD, M_COPY, M_CLRTRK, M_CLRPAT, M_NEW, M_ITEMS };
+static const char *const M_NAME[M_ITEMS] = { "MIDI CHANNELS", "CLOCK", "PO SYNC", "COUNT IN", "2ND VOICES", "VOICES", "KEY VELOCITY", "KEY TRANSPOSE", "BOOST",
                                              "SAVE TO SLOT", "LOAD SLOT",
                                              "COPY PATTERN TO", "CLEAR TRACK", "CLEAR PATTERN", "NEW PROJECT" };
 #define M_ROWS 10u                            /* the lines the view shows; the menu scrolls to keep m_sel in them */
@@ -932,6 +946,7 @@ static void menu_value(char *s, uint32_t i)
     case M_VOICES: catn(s, set.voices, 2); break;
     case M_VEL: catn(s, set.key_vel, 3); break;
     case M_TRANS: if (set.key_tr) *p++ = set.key_tr > 0 ? '+' : '-'; catu(p, (uint32_t)(set.key_tr < 0 ? -set.key_tr : set.key_tr)); break;
+    case M_BOOST: if (set.boost) { p = cat(s, "+"); p = catu(p, 3u * set.boost); } cat(p, set.boost ? " dB" : "0 dB"); break;
     case M_SAVE: case M_LOAD: p = catu(s, m_slot + 1u); cat(p, slot_used(m_slot) ? " USED" : " EMPTY"); break;
     case M_COPY: cath(s, m_copy); break;
     case M_CLRTRK: s[0] = sel ? (char)('1' + sel) : 'D'; s[1] = 0; break;
@@ -1164,7 +1179,7 @@ static void leds(uint32_t lfo)
  * 10 external clock, 11 the slot, 12 the pattern queued (255 none), 13 notes cut, 14 selected track, 15 second
  * voices off, 16 key velocity, 17 the solo mask, 18 the voice count, 19 the cue (1 counting in, 2 waiting), 20 REC
  * armed, 21 COUNT IN, 22 the song playing (song mode in the player), 23 its row, 24 the row's pass, 25 the song's rows,
- * 26 LOOP, 27 SONG mode, 28 the song's cursor, 29 PO SYNC, 30 KEY TRANSPOSE + 12. A 3: slot B holds a project. A 5: song row B, pattern | passes << 8 |
+ * 26 LOOP, 27 SONG mode, 28 the song's cursor, 29 PO SYNC, 30 KEY TRANSPOSE + 12, 31 BOOST. A 3: slot B holds a project. A 5: song row B, pattern | passes << 8 |
  * mutes << 16. A 6 (built with SFX=): C 0 the sound voices playing (a bit each), 1 sounds started, 2 1 if sound B
  * plays. */
 static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
@@ -1178,11 +1193,11 @@ static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
         return c < 7u ? v[c] : 0u;
     }
     if (a == 2u) {
-        const uint32_t v[31] = { sq.playing, sq.pat, seq_bpm(&prj), prj.swing, oplv_used(&eng), sq.rec, view, edit, cur, set.midi_block,
+        const uint32_t v[32] = { sq.playing, sq.pat, seq_bpm(&prj), prj.swing, oplv_used(&eng), sq.rec, view, edit, cur, set.midi_block,
                                  set.clock_ext, set.slot, sq.next_pat, eng.stolen, sel, set.single, set.key_vel, sq.solo, eng.limit,
                                  sq.cue, rec_arm, COUNT_IN(), sq.song_on, sq.song_row, sq.song_pass, prj.song_n, prj.song_loop,
-                                 SONG_MODE(), song_cur, SYNC_OUT(), (uint32_t)(set.key_tr + 12) };
-        return c < 31u ? v[c] : 0u;
+                                 SONG_MODE(), song_cur, SYNC_OUT(), (uint32_t)(set.key_tr + 12), set.boost };
+        return c < 32u ? v[c] : 0u;
     }
     if (a == 3u && b < N_SLOTS) return (uint32_t)slot_used(b);
     if (a == 5u && b < SEQ_SONG_ROWS) return prj.song[b][0] | (uint32_t)prj.song[b][1] << 8 | (uint32_t)prj.song[b][2] << 16;
@@ -1277,6 +1292,8 @@ static void app_main(void)
     if (set.slot > N_SLOTS) set.slot = 0;
     if (set.key_vel < 1u || set.key_vel > 127u) set.key_vel = 100;
     if (set.key_tr < -12 || set.key_tr > 12) set.key_tr = 0;
+    if (set.boost > 4u) set.boost = 0;
+    boost_q8 = BOOST_Q8[set.boost];
     set.count_in &= 0xC3u;
 #ifdef SHIPPED_PROJECTS
     {   uint32_t w = shipped_install();       /* with no project loaded, the first written is the one played; with a
@@ -1375,6 +1392,7 @@ static void app_main(void)
                 }
                 case M_VEL: set.key_vel = (uint8_t)clampi(set.key_vel + k1, 1, 127); set_dirty = 1; break;
                 case M_TRANS: set.key_tr = (int8_t)clampi(set.key_tr + k1, -12, 12); set_dirty = 1; break;
+                case M_BOOST: set.boost = (uint8_t)clampi(set.boost + k1, 0, 4); boost_q8 = BOOST_Q8[set.boost]; set_dirty = 1; break;
                 case M_SAVE: case M_LOAD: m_slot = (uint32_t)wrap((int32_t)m_slot + k1, N_SLOTS); break;
                 case M_COPY: m_copy = (uint32_t)wrap((int32_t)m_copy + k1, SEQ_PATTERNS); break;
                 default: break;

@@ -108,6 +108,19 @@ python3 tests/check_sync.py
 # KEY TRANSPOSE (tests/script_transpose.txt): set in GLO, held at +-12; the panel keys of tracks 2-5 enter the shifted note
 build/host/doomed build/host/transpose tests/script_transpose.txt > build/host/transpose.txt || {
   grep FAIL build/host/transpose.txt >&2; echo "FAIL: tests/script_transpose.txt" >&2; exit 1; }
+# BOOST (tests/script_boost.txt): the same chord at 0, +12 and +6 dB; louder, and never past full scale
+build/host/doomed build/host/boost tests/script_boost.txt > build/host/boost.txt || {
+  grep FAIL build/host/boost.txt >&2; echo "FAIL: tests/script_boost.txt" >&2; exit 1; }
+python3 - build/host/boost.wav <<'EOF' || exit 1
+import struct, sys
+d = open(sys.argv[1], "rb").read()[44:]
+s = struct.unpack("<%dh" % (len(d) // 2), d)[0::2]
+def peak(a, b): return max(abs(x) for x in s[int(a * 44.1):int(b * 44.1)])
+p0, p12, p6 = peak(150, 850), peak(1150, 1850), peak(2150, 2850)
+if not (p12 > 1.8 * p0 and p0 < p6 < p12 and p12 <= 32767):
+    sys.exit(f"FAIL: boost.wav: peaks {p0} at 0 dB, {p6} at +6, {p12} at +12")
+print(f"boost.wav: peak {p0} at 0 dB, {p6} at +6 dB, {p12} at +12 dB")
+EOF
 # the sound effects (tests/script_sfx.txt): built again with them, from SFX= or else Freedoom's WAD in .cache/
 # (tools/get_genmidi.sh keeps it there). The FX window, the choke, a key with no sound, MIDI channel 10, note-off and
 # all notes off, step entry and a mute; then the WAV: sound while they play, silence after

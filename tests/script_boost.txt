@@ -1,0 +1,26 @@
+# tests/run_host.sh: BOOST (GLO). Buttons: 7 GLO; encoders: 0 SELECT 2 K1. Check "T is A B C V": A 2 C 31 BOOST (0..4).
+# A chord on track 2 at 0 dB (100..900 ms), again at +12 dB (1100..1900 ms) and at +6 (2100..2900); the WAV checked in
+# run_host.sh: +12 louder but never past full scale (the soft limit), +6 between.
+50 is 2 0 31 0
+100 midi 0x91 60 127
+100 midi 0x91 64 127
+100 midi 0x91 67 127
+900 midi 0xB1 123 0
+950 btn 7
+960 enc 0 8
+970 enc 2 9
+980 is 2 0 31 4
+990 btn 7
+1100 midi 0x91 60 127
+1100 midi 0x91 64 127
+1100 midi 0x91 67 127
+1900 midi 0xB1 123 0
+1950 btn 7
+1970 enc 2 -2
+1980 is 2 0 31 2
+1990 btn 7
+2100 midi 0x91 60 127
+2100 midi 0x91 64 127
+2100 midi 0x91 67 127
+2900 midi 0xB1 123 0
+3000 end

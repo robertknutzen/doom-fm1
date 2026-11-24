@@ -253,13 +253,14 @@ seconds.
 | VOICES | 9, 12 .. 27. Nine is Doom on an OPL2 (a Sound Blaster); more run a second OPL2, as Doom's OPL3 mode had 18, and past 18 a third, which Doom never had. More voices cost CPU while they sound: watch the CPU figure (keep it under 85 %). Changing it stops the notes that sound; the pattern plays on |
 | KEY VELOCITY | the panel keys' velocity |
 | KEY TRANSPOSE | shifts the panel keys of tracks 2-5 by -12 .. +12 semitones (0 the default), on top of OCT- / OCT+. Notes entered in EDIT take the shifted pitch, and EDIT's key lights follow it. The drum track's keys, MIDI in and the patterns already recorded are not changed |
+| BOOST | the whole mix louder: 0 dB (the default), +3, +6, +9 or +12 dB, on the jack, the speaker and USB audio. Loud peaks are rounded off near full scale (a soft limit) rather than clipped, so at +9 and +12 a full mix gets squashed and a little crunchy. MASTER still sets the jack and speaker level after it |
 | SAVE TO SLOT | K1 picks the slot (1-6). Saving stops the sequencer and is silent for about 0.6 seconds |
 | LOAD SLOT | the slot's project replaces the current one |
 | COPY PATTERN TO | the playing pattern onto another |
 | CLEAR TRACK / CLEAR PATTERN | the selected track in this pattern / every track in this pattern |
 | NEW PROJECT | an empty project, 120 BPM, the default patches: E1M1's (2 Distortion Guitar, 3 Overdriven Guitar, 4 picked Electric Bass an octave down), 5 String Ensemble |
 
-The MIDI, clock, PO sync, count-in, voice, voice count, velocity and transpose settings, and the slot last saved or loaded, survive power-off.
+The MIDI, clock, PO sync, count-in, voice, voice count, velocity, transpose and boost settings, and the slot last saved or loaded, survive power-off.
 The slot is loaded again at power-on. Changes made after the last save are not kept: save before switching off.
 
 ## MIDI
