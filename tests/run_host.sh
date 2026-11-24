@@ -105,6 +105,9 @@ python3 tests/projects_test.py build/host/slots/slot1.dmp build/host/doomed buil
 build/host/doomed build/host/sync tests/script_sync.txt > build/host/sync.txt || {
   grep FAIL build/host/sync.txt >&2; echo "FAIL: tests/script_sync.txt" >&2; exit 1; }
 python3 tests/check_sync.py
+# KEY TRANSPOSE (tests/script_transpose.txt): set in GLO, held at +-12; the panel keys of tracks 2-5 enter the shifted note
+build/host/doomed build/host/transpose tests/script_transpose.txt > build/host/transpose.txt || {
+  grep FAIL build/host/transpose.txt >&2; echo "FAIL: tests/script_transpose.txt" >&2; exit 1; }
 # the sound effects (tests/script_sfx.txt): built again with them, from SFX= or else Freedoom's WAD in .cache/
 # (tools/get_genmidi.sh keeps it there). The FX window, the choke, a key with no sound, MIDI channel 10, note-off and
 # all notes off, step entry and a mute; then the WAV: sound while they play, silence after

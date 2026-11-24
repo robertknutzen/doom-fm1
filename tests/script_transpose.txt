@@ -1,0 +1,27 @@
+# tests/run_host.sh: KEY TRANSPOSE (GLO). Buttons: 6 EDIT 7 GLO; encoders: 0 SELECT 2 K1. Checks "T is A B C V" read
+# doomed.c's host_cell: A 2 C 30 KEY TRANSPOSE + 12, A 0 a step (gate << 16 | notes << 8 | its first note).
+# The menu's eighth line; K1 to +12 and past it (held at +12); the lowest key on track 2 then enters F4 (65), not F3.
+100 btn 7
+150 is 2 0 30 12
+200 enc 0 7
+250 enc 2 14
+300 is 2 0 30 24
+350 enc 2 -1
+400 is 2 0 30 23
+450 enc 2 1
+500 btn 7
+550 enc 0 1
+600 is 2 0 14 1
+650 btn 6
+700 keys 0x1
+730 keys 0
+800 is 0 1 0 131393
+900 btn 6
+950 btn 7
+1000 enc 2 -30
+1050 is 2 0 30 0
+1100 btn 7
+1150 btn 6
+1200 keys 0x1
+1230 keys 0
+1300 is 0 1 1 131369

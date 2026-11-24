@@ -25,6 +25,9 @@ The first version, forked from OPLBOX at cd008e1.
 - Steps with notes show the beat too: off the quarter notes (all but 1, 5, 9, 13) a filled step is 5/8 of its
   track's colour, on them the full colour, so a full row still shows where each beat starts. Muted, two greys.
 - EDIT: the gate set with K2 carries on to the next notes entered on empty steps, not back to 2.
+- KEY TRANSPOSE in the menu: the panel keys of tracks 2-5 play -12 .. +12 semitones from where OCT- / OCT+ put
+  them, saved with the other settings. The drum keys and MIDI in are not shifted. Settings saved by an earlier build
+  load as they were, with KEY TRANSPOSE 0.
 - The manual starts with Getting started: a beat, a riff, play, save and load, with screenshots from the simulator
   (`tools/manual_shots.sh`, `tests/script_start.txt`, also run by `tests/run_host.sh`).
 - `FACE=path` in the build: the status bar shows Doom's face from your WAD (`tools/doomface.py`), at 2x, its
