@@ -92,7 +92,7 @@ static struct { uint8_t ver, midi_block, clock_ext, single, slot, key_vel, voice
 /* voices: 9, 12, 15 or 18 (a byte that was padding: settings from before it read 0, which is 9). count_in: REC's
  * take, 0 at once, 1 or 2 bars of clicks, 3 waiting for a note or MIDI Start (the last padding byte); its bit 7 is
  * SONG mode (PLAY plays the song), bit 6 PO SYNC (a pulse on the left channel, 2 a quarter note). key_tr: KEY
- * TRANSPOSE, -12..12 semitones on the panel keys of tracks 2-5. boost: BOOST, 0..4 (0, +3 .. +12 dB on the mix) */
+ * TRANSPOSE, -12..12 semitones on the panel keys of tracks 2-5. boost: BOOST, 0..3 (0, +3 .. +9 dB on the mix) */
 #define COUNT_IN() (set.count_in & 3u)
 #define SONG_MODE() ((uint32_t)set.count_in >> 7)
 #define SYNC_OUT() (((uint32_t)set.count_in >> 6) & 1u)
@@ -432,10 +432,12 @@ static inline int32_t next_native(void)
 /* PO SYNC's pulse, 4.3 ms high (a PO's own, recorded from its jack): app_audio marks its frames in sync_mark; platform.c puts them on the left channel
  * after the USB tap and the MASTER knob (sync_on), so the recording stays mono and the pulse keeps its level */
 #define SYNC_FRAMES 190u
-/* BOOST: the mix times 1.41 .. 4 (+3 .. +12 dB), the jack, the speaker and USB audio alike. Above the knee it bends
+/* BOOST: the mix times 1.41 .. 2.83 (+3 .. +9 dB), the jack, the speaker and USB audio alike. No +12: that loud, a
+ * full mix drives the FM-1's small speaker hard enough to risk it (other firmwares have damaged speakers). Above the knee it bends
  * towards full scale instead of clipping flat: x' = K + o (R / (o + R)), o the part over K, R the room left (a
  * division only on loud samples). At 0 dB the mix is as it was, hard clipped at full scale. */
-static const uint16_t BOOST_Q8[5] = { 256, 362, 512, 724, 1024 };
+#define BOOST_MAX 3u
+static const uint16_t BOOST_Q8[BOOST_MAX + 1u] = { 256, 362, 512, 724 };
 static volatile int32_t boost_q8 = 256;       /* (main writes, ISR reads) */
 #define CLIP_K 24576                          /* -2.5 dBFS */
 static inline int32_t soft_clip(int32_t x)
@@ -1335,7 +1337,7 @@ static void app_main(void)
     if (set.slot > N_SLOTS) set.slot = 0;
     if (set.key_vel < 1u || set.key_vel > 127u) set.key_vel = 100;
     if (set.key_tr < -12 || set.key_tr > 12) set.key_tr = 0;
-    if (set.boost > 4u) set.boost = 0;
+    if (set.boost > BOOST_MAX) set.boost = 0;
     boost_q8 = BOOST_Q8[set.boost];
     set.count_in &= 0xC3u;
 #ifdef SHIPPED_PROJECTS
@@ -1435,7 +1437,7 @@ static void app_main(void)
                 }
                 case M_VEL: set.key_vel = (uint8_t)clampi(set.key_vel + k1, 1, 127); set_dirty = 1; break;
                 case M_TRANS: set.key_tr = (int8_t)clampi(set.key_tr + k1, -12, 12); set_dirty = 1; break;
-                case M_BOOST: set.boost = (uint8_t)clampi(set.boost + k1, 0, 4); boost_q8 = BOOST_Q8[set.boost]; set_dirty = 1; break;
+                case M_BOOST: set.boost = (uint8_t)clampi(set.boost + k1, 0, (int32_t)BOOST_MAX); boost_q8 = BOOST_Q8[set.boost]; set_dirty = 1; break;
                 case M_SAVE: case M_LOAD: m_slot = (uint32_t)wrap((int32_t)m_slot + k1, N_SLOTS); break;
                 case M_COPY: m_copy = (uint32_t)wrap((int32_t)m_copy + k1, SEQ_PATTERNS); break;
                 default: break;

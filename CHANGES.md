@@ -34,9 +34,10 @@ The first version, forked from OPLBOX at cd008e1.
 - KEY TRANSPOSE in the menu: the panel keys of tracks 2-5 play -12 .. +12 semitones from where OCT- / OCT+ put
   them, saved with the other settings. The drum keys and MIDI in are not shifted. Settings saved by an earlier build
   load as they were, with KEY TRANSPOSE 0.
-- BOOST in the menu: the mix 0, +3 .. +12 dB louder (jack, speaker and USB audio), with a soft limit from -2.5 dBFS
+- BOOST in the menu: the mix 0, +3, +6 or +9 dB louder (jack, speaker and USB audio), with a soft limit from -2.5 dBFS
   so loud passages round off instead of clipping. Doom's music peaks around -16 dBFS and the jack and speaker
-  play 6 dB under full scale, so at 0 dB it was quiet. Saved with the settings, in a spare byte.
+  play 6 dB under full scale, so at 0 dB it was quiet. Saved with the settings, in a spare byte. No +12: that
+  loud, a full mix could damage the built-in speaker.
 - The manual starts with Getting started: a beat, a riff, play, save and load, with screenshots from the simulator
   (`tools/manual_shots.sh`, `tests/script_start.txt`, also run by `tests/run_host.sh`).
 - `FACE=path` in the build: the status bar shows Doom's face from your WAD (`tools/doomface.py`), at 2x, its
