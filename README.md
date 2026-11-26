@@ -184,15 +184,16 @@ DOOMed accepts both flash chips FM-1s carry: the Puya P25Q80 (`0x856014`) and, o
 refuse to install, so do not put upstream OPLBOX on such a unit.
 
 **Tested on:** DOOMed has only been tested on one FM-1, the author's, which has the UC25HQ80 flash chip
-(`0xB36014`) and the stock bootloader. On that unit DOOMed has been:
+(`0xB36014`). On that unit DOOMed has been:
 
-- installed over another custom firmware,
-- installed over official V16 (`FM-1_016`), with the projects restored from a backup afterwards,
-- updated over itself many times.
+- installed over [Polly](https://charlesvestal.github.io/fm1-polly/install/), whose installer had put
+  [m-bootloader](https://github.com/jvitkauskas/m-bootloader) on the unit (probably 1.2), then updated over itself
+  many times with m-bootloader in place,
+- installed over official V16 (`FM-1_016`) on the stock bootloader (M-VAVE's update had replaced m-bootloader),
+  with the projects restored from a backup afterwards.
 
-Installing straight from official V15 has not been tested. Nor has installing with
-[m-bootloader](https://github.com/jvitkauskas/m-bootloader) on the unit. It should work, since DOOMed never writes
-the boot area, but it is untested.
+DOOMed never writes the boot area, so it keeps whichever bootloader is there. Installing straight from official V15
+has not been tested.
 
 DOOMed should also work on the older Puya P25Q80 (`0x856014`), the chip OPLBOX and Felucca were first written
 for. DOOMed uses their flash code unchanged, and both chips take the same commands. But it has not been tested on
