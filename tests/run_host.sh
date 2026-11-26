@@ -21,7 +21,8 @@ mkdir -p build/host build/gen
 rm -f build/host/doomed-*.ppm build/host/doomed-*.png build/host/doomed.wav
 # the GENMIDI tool: a made-up lump bare and in WADs, what it refuses, the free banks when they are in .cache/
 python3 tests/genmidi_test.py build/host
-python3 tools/genmidi2c.py "$GENMIDI" -o build/gen/genmidi.h
+# the WAD block (tools/wadblob.py) the app reads: the bank only here, no face, no sounds
+python3 tools/wadblob.py --genmidi "$GENMIDI" -o build/host/wadblob.bin --c build/gen/wadblob.h
 python3 tools/genmidi2c.py "$GENMIDI" --lump build/host/genmidi.op2
 python3 tools/gen_art.py -o build/gen/art.h --png build/host/art
 # the sequencer on its own: steps, swing, gates, track lengths, mutes, patterns, live recording
@@ -126,9 +127,9 @@ EOF
 # all notes off, step entry and a mute; then the WAV: sound while they play, silence after
 SFX_WAD="${SFX:-.cache/freedoom/freedoom1.wad}"
 if [ -f "$SFX_WAD" ]; then
-  python3 tools/doomsfx.py "$SFX_WAD" -o build/host/doomsfx.h
-  mkdir -p build/host/sfxgen && cp build/host/doomsfx.h build/host/sfxgen/doomsfx.h
-  cc -Ibuild/host/sfxgen ${HOST_CC#cc } -DDOOMSFX=1 -o build/host/doomed_sfx firmware/src/doomed.c firmware/src/dbopl2.c
+  mkdir -p build/host/sfxgen
+  python3 tools/wadblob.py --genmidi "$GENMIDI" --sfx "$SFX_WAD" -o build/host/sfxgen/wadblob.bin --c build/host/sfxgen/wadblob.h
+  cc -Ibuild/host/sfxgen ${HOST_CC#cc } -o build/host/doomed_sfx firmware/src/doomed.c firmware/src/dbopl2.c
   build/host/doomed_sfx build/host/sfx tests/script_sfx.txt > build/host/sfx.txt || {
     grep FAIL build/host/sfx.txt >&2; echo "FAIL: tests/script_sfx.txt" >&2; exit 1; }
   python3 - build/host/sfx.wav <<'EOF' || exit 1
@@ -144,6 +145,17 @@ EOF
   echo "script_sfx: $(grep -c ': ok$' build/host/sfx.txt) checks passed (FX window, choke, MIDI, all notes off, step entry, mute)"
 else
   echo "script_sfx: SKIPPED the sound effects (no $SFX_WAD: tools/get_genmidi.sh keeps Freedoom's WAD, or give SFX=)"
+fi
+# the web patcher (web/: tests/web_test.mjs): its WAD blocks against tools/wadblob.py's, a release package patched and
+# accepted by tools/fm1_install.py, an install on a fake FM-1. It needs Node and a release build's web/doomed.fwsc
+WEB_WADS=""
+for w in "$SFX" .cache/freedoom/freedoom1.wad; do [ -n "$w" ] && [ -f "$w" ] && WEB_WADS="$WEB_WADS $w"; done
+if ! command -v node >/dev/null; then
+  echo "web: SKIPPED the web patcher (no node)"
+elif [ ! -f web/doomed.fwsc ]; then
+  echo "web: SKIPPED the web patcher (no web/doomed.fwsc: a --release build writes it)"
+else
+  node tests/web_test.mjs web/doomed.fwsc build/host/web $WEB_WADS
 fi
 # the update path from felucca-bsp (ota.c, the update loader) with a package made in the test: the identity, the
 # firmware's own frames, an install that keeps the project slots and the settings, refusals before any erase

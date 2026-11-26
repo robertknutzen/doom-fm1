@@ -25,6 +25,12 @@ The first version, forked from OPLBOX at cd008e1.
 - Steps with notes show the beat too: off the quarter notes (all but 1, 5, 9, 13) a filled step is 5/8 of its
   track's colour, on them the full colour, so a full row still shows where each beat starts. Muted, two greys.
 - EDIT: the gate set with K2 carries on to the next notes entered on empty steps, not back to 2.
+- The web patcher (`web/`, served by `tools/serve_web.py`): choose a WAD in the browser and its instrument bank,
+  face and 26 sound effects go into a release firmware, installed over WebMIDI (or downloaded as a `.fwsc`). The WAD
+  stays on the computer; what it lacks is kept from the firmware, so a PWAD can change a few sounds.
+- The bank, the face and the sounds are now one block after the code (`tools/wadblob.py`, `firmware/app.ld`), read
+  at power-on, instead of C tables compiled in. The build takes the same `GENMIDI=`, `FACE=`, `SFX=`. A release may
+  carry Freedoom's face too, and a `--release` build copies its package to `web/doomed.fwsc`.
 - KEY TRANSPOSE in the menu: the panel keys of tracks 2-5 play -12 .. +12 semitones from where OCT- / OCT+ put
   them, saved with the other settings. The drum keys and MIDI in are not shifted. Settings saved by an earlier build
   load as they were, with KEY TRANSPOSE 0.

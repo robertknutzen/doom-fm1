@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DOOMed WAD Patcher</title>
+<style>
+  :root {
+    --bg: #f4f1ec; --panel: #ffffff; --ink: #1d1b19; --muted: #6b645c; --line: #ddd5ca;
+    --acc: #b8321f; --acc-ink: #ffffff; --ok: #2f7d3a; --warn: #a2620b; --bar: #e8e1d6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141210; --panel: #1e1b18; --ink: #ece6dd; --muted: #a39a8e; --line: #36302a;
+      --acc: #e0563c; --acc-ink: #160d0a; --ok: #6cc07a; --warn: #e0a448; --bar: #2b2622;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141210; --panel: #1e1b18; --ink: #ece6dd; --muted: #a39a8e; --line: #36302a;
+    --acc: #e0563c; --acc-ink: #160d0a; --ok: #6cc07a; --warn: #e0a448; --bar: #2b2622;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 48px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: .02em; }
+  h1 span { color: var(--acc); }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; }
+  .drop { display: block; border: 2px dashed var(--line); border-radius: 8px; padding: 22px; text-align: center; cursor: pointer; }
+  .drop:hover, .drop.over { border-color: var(--acc); }
+  .drop .picked { display: block; margin-top: 6px; font-weight: 600; color: var(--ink); }
+  .drop input { display: none; }
+  .grid { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: start; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 4px 0; vertical-align: top; }
+  td:first-child { color: var(--muted); width: 90px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--acc); }
+  canvas { image-rendering: pixelated; background: #000; border-radius: 6px; width: 96px; height: 124px; }
+  .sounds { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .sounds span { font-size: 11px; padding: 1px 6px; border-radius: 99px; border: 1px solid var(--line); }
+  .sounds .k { color: var(--muted); }
+  .sounds .n { opacity: .45; text-decoration: line-through; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 8px; border: 1px solid var(--acc); cursor: pointer; }
+  button.primary { background: var(--acc); color: var(--acc-ink); }
+  button.ghost { background: transparent; color: var(--acc); }
+  button:disabled { opacity: .4; cursor: default; }
+  .meter { height: 10px; background: var(--bar); border-radius: 99px; overflow: hidden; margin: 12px 0 6px; }
+  .meter div { height: 100%; width: 0; background: var(--acc); transition: width .2s; }
+  .meter.done div { background: var(--ok); }
+  .meter.failed div { background: var(--acc); }
+  #status { font-size: 14px; color: var(--muted); }
+  #status.ok, #status.bad { font-size: 16px; font-weight: 600; padding: 10px 14px; border-radius: 8px; margin-top: 4px; }
+  #status.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+  #status.bad { color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); }
+  #log { font: 12px/1.5 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; margin: 8px 0 0; max-height: 180px; overflow: auto; }
+  .note { font-size: 13px; color: var(--muted); }
+  @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>DOOMed <span>WAD Patcher</span></h1>
+  <p class="sub">Put your WAD's instruments, face and sound effects into DOOMed and install it on your FM-1.
+    The WAD never leaves this computer.</p>
+
+  <section>
+    <h2>1 · Firmware</h2>
+    <div id="base">Loading the firmware…</div>
+  </section>
+
+  <section>
+    <h2>2 · Your WAD</h2>
+    <label class="drop" id="drop"><input type="file" id="file" accept=".wad,.WAD">
+      <strong>Choose a WAD</strong> or drop it here<br><span class="note">doom1.wad, doom.wad, doom2.wad, freedoom2.wad, or a PWAD with sounds</span><span class="picked" id="picked" hidden></span></label>
+    <div id="what" hidden style="margin-top:16px">
+      <div class="grid">
+        <table>
+          <tr><td>Bank</td><td id="w-bank"></td></tr>
+          <tr><td>Face</td><td id="w-face"></td></tr>
+          <tr><td>Sounds</td><td><span id="w-snd"></span><div class="sounds" id="w-list"></div></td></tr>
+          <tr><td>Room</td><td id="w-room"></td></tr>
+        </table>
+        <canvas id="face" width="24" height="31" title="the face"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>3 · Install</h2>
+    <div class="row">
+      <button class="primary" id="install" disabled>Install on the FM-1</button>
+      <button class="ghost" id="download" disabled>Download .fwsc</button>
+    </div>
+    <div class="meter"><div id="bar"></div></div>
+    <div id="status">Connect the FM-1 over USB, then choose a WAD.</div>
+    <pre id="log"></pre>
+    <p class="note" id="midi-note"></p>
+    <p class="note">Installing keeps your six project slots and settings. If a WAD isn't free (anything but Freedoom),
+      the firmware made from it is for your own FM-1: don't share it.</p>
+  </section>
+</main>
+<script type="module">
+import * as W from "./wad.js";
+import * as F from "./fwsc.js";
+import { Updater } from "./install.js";
+
+const $ = id => document.getElementById(id);
+let pkg = null, base = null, patched = null, wadName = "";
+const log = m => { $("log").textContent += m + "\n"; $("log").scrollTop = 1e9; };
+const status = (m, cls = "") => { $("status").textContent = m; $("status").className = cls; };
+const kb = n => (n / 1024).toFixed(0) + " KB";
+
+async function loadBase() {
+  try {
+    const r = await fetch("doomed.fwsc", { cache: "no-store" });
+    if (!r.ok) throw new Error(`no doomed.fwsc next to this page (${r.status}): build a release first`);
+    pkg = F.open(new Uint8Array(await r.arrayBuffer()));
+    base = W.parseBlob(F.wadOf(pkg));
+    $("base").innerHTML = `<strong>${pkg.product}</strong> with <strong>${base.name || "its own data"}</strong> built in · room for ${kb(pkg.cap)} of WAD data`;
+  } catch (e) { $("base").innerHTML = `<span class="bad">${e.message}</span>`; }
+}
+
+function drawFace(face) {
+  const c = $("face"), g = c.getContext("2d"), img = g.createImageData(24, 31);
+  if (face) {
+    const pal = i => face[2 * i] | face[2 * i + 1] << 8;
+    for (let p = 0; p < 24 * 31; p++) {
+      const v = face[512 + 24 * 31 + p];                  // frame 1: looking ahead, healthy
+      if (!v) continue;
+      const x = pal(v);
+      img.data.set([(x >> 11) * 255 / 31, (x >> 5 & 63) * 255 / 63, (x & 31) * 255 / 31, 255], 4 * p);
+    }
+  }
+  g.putImageData(img, 0, 0);
+}
+
+async function takeWad(file) {
+  if (!pkg) return;
+  patched = null; $("install").disabled = $("download").disabled = true;
+  try {
+    const w = new Uint8Array(await file.arrayBuffer());
+    const got = W.take(w), { blob, report } = W.build(got, base, file.name, pkg.cap);
+    wadName = file.name;
+    $("picked").textContent = file.name; $("picked").hidden = false;
+    const label = (r, wad, kept, none) => r === "wad" ? `<span class="ok">${wad}</span>` : r === "kept" ? `<span class="warn">${kept}</span>` : `<span class="bad">${none}</span>`;
+    $("w-bank").innerHTML = label(report.bank, "the WAD's GENMIDI", `none in the WAD: ${base.name}'s kept`, "");
+    $("w-face").innerHTML = label(report.face, "the WAD's", `none in the WAD: ${base.name}'s kept`, "none: the bar's own face");
+    const n = k => report.sounds.filter(r => r === k).length;
+    $("w-snd").innerHTML = `<span class="ok">${n("wad")} of 26 from the WAD</span>` + (n("kept") ? ` · <span class="warn">${n("kept")} kept</span>` : "") +
+      (n("no room") ? ` · <span class="bad">${n("no room")} left out (no room)</span>` : "") + (n("none") ? ` · ${n("none")} silent` : "");
+    $("w-list").innerHTML = W.SOUNDS.map(([, nm], i) => `<span class="${report.sounds[i] === "wad" ? "" : report.sounds[i] === "kept" ? "k" : "n"}">${nm}</span>`).join("");
+    $("w-room").textContent = `${kb(blob.length)} of ${kb(pkg.cap)}`;
+    drawFace(W.parseBlob(blob).face);
+    $("what").hidden = false;
+    patched = F.patch(pkg, blob);
+    for (const m of got.notes) log(`${file.name}: ${m}`);
+    $("install").disabled = !navigator.requestMIDIAccess;
+    $("download").disabled = false;
+    $("bar").style.width = "0"; $("bar").parentNode.className = "meter";
+    status(`Ready to install ${pkg.product} with ${file.name}.`);
+  } catch (e) { status(e.message, "bad"); $("what").hidden = true; }
+}
+
+$("file").onchange = e => e.target.files[0] && takeWad(e.target.files[0]);
+const drop = $("drop");
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) takeWad(e.dataTransfer.files[0]); };
+
+$("download").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([patched], { type: "application/octet-stream" }));
+  a.download = `doomed-${wadName.replace(/\.wad$/i, "").replace(/[^\w.-]/g, "_")}.fwsc`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+$("install").onclick = async () => {
+  $("install").disabled = $("download").disabled = $("file").disabled = true;
+  $("bar").style.width = "0"; $("bar").parentNode.className = "meter";
+  try {
+    const access = await navigator.requestMIDIAccess({ sysex: true });
+    const up = new Updater(access);
+    status("Looking for the FM-1…");
+    const dev = await up.find();
+    if (!dev) throw new Error("FM-1 not found. Is it on, connected with a data cable, and not open in another app?");
+    log(`found ${dev.id.text} on "${dev.name}"`);
+    const image = F.logicalImage(patched);
+    const text = { start: "Starting the update", check: "The FM-1 checks the package", loader: "Waiting for the update loader",
+                   write: "Writing", reboot: "Restarting", done: "Done" };
+    let lastStep = "";
+    const back = await up.install(dev, image, pkg.product, (s, v) => {
+      if (s !== lastStep) { lastStep = s; log(text[s] || s); }
+      if (s === "write") { $("bar").style.width = v + "%"; status(`Writing ${v}%…`); } else status(text[s] + "…");
+    });
+    $("bar").style.width = "100%"; $("bar").parentNode.className = "meter done";
+    status(`✓ Installed. The FM-1 runs ${back} with ${wadName}: it has restarted and is ready.`, "ok");
+    log(`done: ${back}`);
+  } catch (e) {
+    $("bar").parentNode.className = "meter failed";
+    status(`✗ Not installed: ${e.message}`, "bad"); log(`stopped: ${e.message}`);
+  } finally {
+    $("install").disabled = !patched || !navigator.requestMIDIAccess; $("download").disabled = !patched; $("file").disabled = false;
+  }
+};
+
+if (!navigator.requestMIDIAccess) $("midi-note").textContent = "This browser has no WebMIDI (Safari doesn't): use Chrome, Edge or Firefox to install, or download the .fwsc and install it with tools/fm1_install.py.";
+else if (!window.isSecureContext) $("midi-note").textContent = "WebMIDI needs https or localhost: open this page through tools/serve_web.py.";
+loadBase();
+</script>
+</body>
+</html>

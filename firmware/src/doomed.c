@@ -47,24 +47,43 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
     return ~c;
 }
 #endif
-#include "genmidi.h"                          /* the instrument bank: build/gen/, from the GENMIDI the build was given */
 #include "art.h"                              /* the status bar's sprites: build/gen/, drawn by tools/gen_art.py */
-#ifdef DOOMSFX
-#include "doomsfx.h"                          /* build SFX=path: sound effects from a WAD (tools/doomsfx.py) */
-#endif
 #ifdef SHIPPED_PROJECTS
 #include "shipped.h"                          /* build PROJECT=a.dmp,...: projects for empty slots (tools/fm1_projects.py) */
 #endif
-#ifdef DOOMFACE
-#include "doomface.h"                         /* build FACE=path: Doom's face from your WAD (tools/doomface.py) */
-#define DOOMFACE_BOX_Y 1                      /* the face's box in the bar: the bar's full height for Doom's face */
-#define DOOMFACE_BOX_H 62
+/* ---- the WAD's data: the instrument bank, Doom's face and the sound effects, in one block (tools/wadblob.py has its
+ * layout). The device build puts it after the code (firmware/app.ld: _wad_blob), where the web patcher
+ * (web/fwsc.js) writes another WAD's over it; the host simulator has it as an array. Nothing of a WAD is built in. */
+#ifdef DINGHY_HOST
+#include "wadblob.h"                          /* build/gen/, by tools/wadblob.py --c */
+#define WAD_DATA WAD_BLOB
 #else
-#define DOOMFACE_BOX_Y 5
-#define DOOMFACE_BOX_H 54
+extern const uint8_t _wad_blob[];
+#define WAD_DATA _wad_blob
 #endif
+#define WAD_MAGIC 0x44415744u                 /* "DWAD" */
+#define WAD_VER 2u
+#define WAD_HDR 256u
+#define WAD_NSFX 26u
+#define GENMIDI_N 175u
+#define GENMIDI_MELODIC 128u
+#define GENMIDI_INSTR_LEN 36u
+#define GENMIDI_NAME_LEN 32u
+#define WAD_BANK_LEN (8u + GENMIDI_N * (GENMIDI_INSTR_LEN + GENMIDI_NAME_LEN))   /* 11 908 */
+#define DOOMFACE_W 24u                        /* the face: 32 frames of 24 x 31 after a 256-entry palette */
+#define DOOMFACE_H 31u
+#define DOOMFACE_N 32u
+#define WAD_FACE_LEN (512u + DOOMFACE_N * DOOMFACE_W * DOOMFACE_H)
+#define DOOMFACE_ST(l, d) ((l) * 3u + (d))
+#define DOOMFACE_OUCH(l) (15u + (l))
+#define DOOMFACE_EVL(l) (20u + (l))
+#define DOOMFACE_KILL(l) (25u + (l))
+#define DOOMFACE_DEAD 30u
+#define DOOMFACE_GOD 31u
 #include "oplvoice.c"                         /* notes -> OPL2 registers, as Doom's sound library wrote them (GPL-2+) */
 #include "seq.c"                              /* the step sequencer */
+static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static void wr32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 
 #define N_TRACKS SEQ_TRACKS
 static seq_project prj __attribute__((section(".pool")));   /* the project being played and edited (46 KB) */
@@ -117,29 +136,36 @@ static volatile uint32_t ui_poke;             /* the ISR changed something the s
 #ifdef DINGHY_HOST
 static uint32_t host_notes[N_TRACKS];         /* notes started per track, for tests/host.c's checks */
 #endif
-/* ---- Doom's sound effects (build SFX=path): the drum track's keys from 82 play them, one-shots to their end, as the
+/* ---- Doom's sound effects (the WAD block's): the drum track's keys from 82 play them, one-shots to their end, as the
  * game plays them: 8-bit at 11 025 Hz, each sample held for four of the DAC's (11 025 x 4 = 44 100), no
  * interpolation. The audio ISR owns the voices; a sound started again restarts its voice (a pistol fired fast does
  * not pile up), else a free voice, else the oldest. Loudness: the note's velocity times the drum track's level when
  * it starts. Cost: nothing while none plays; a load, a multiply and an add per playing voice per sample. */
 #define SFX_KEY 82u                           /* the first sound's key: GENMIDI's percussion ends at 81 */
-#ifdef DOOMSFX
 #define SFX_VOICES 8u
 #define SFX_SHIFT 10                          /* full scale at velocity and level 127 would be >> 6. 10: measured on the device
                                               * over USB audio, the sounds sit level with the GENMIDI drums at the same
                                               * velocity (at 7 they were 18 dB louder: median -22 against -40 dBFS) */
-#define DRUM_WINDOWS 4                        /* W1..W3 the percussion bank, then FX */
+/* the keys' names, in the order of tools/doomsfx.py SOUNDS (the block's) */
+static const char *const SFX_NAME[WAD_NSFX] = {
+    "PISTOL", "SHOTGUN", "SHOTGUN COCK", "PUNCH", "DEMON BITE", "DOOR OPEN", "DOOR CLOSE", "FAST DOOR OPEN",
+    "FAST DOOR CLS", "SWITCH ON", "SWITCH OFF", "LIFT START", "TELEPORT", "ITEM UP", "WEAPON UP", "POWER UP",
+    "OOF", "PLAYER PAIN", "ZOMBIE", "ZOMBIE DEATH", "DEMON SIGHT", "IMP", "IMP DEATH 1", "IMP DEATH 2", "DEMON",
+    "DEMON PAIN" };
+static struct { const int8_t *pcm; uint32_t len; } sfx_src[WAD_NSFX];   /* len 0: the key has none */
+static uint32_t sfx_any;                      /* some key has a sound: the drum track has its FX window */
+#define DRUM_WINDOWS ((int32_t)(3u + sfx_any))   /* W1..W3 the percussion bank, then FX */
 static struct { const int8_t *p; uint32_t pos, len, gain, sound, age; } sfx[SFX_VOICES];   /* len 0: free */
 static uint32_t sfx_mask, sfx_age;            /* bit v: voice v plays */
-static int sfx_key(uint32_t n) { return n >= SFX_KEY && n - SFX_KEY < DOOMSFX_N && SFX_LEN[n - SFX_KEY] != 0; }
+static int sfx_key(uint32_t n) { return n >= SFX_KEY && n - SFX_KEY < WAD_NSFX && sfx_src[n - SFX_KEY].len != 0; }
 static void sfx_on(uint32_t i, uint32_t vel)  /* (ISR) */
 {
     uint32_t v, pick = SFX_VOICES, oldest = 0;
     for (v = 0; v < SFX_VOICES; v++) if (sfx[v].len && sfx[v].sound == i) { pick = v; break; }
     if (pick == SFX_VOICES) for (v = 0; v < SFX_VOICES; v++) if (!sfx[v].len) { pick = v; break; }
     if (pick == SFX_VOICES) for (v = pick = 0; v < SFX_VOICES; v++) if (sfx_age - sfx[v].age > oldest) { oldest = sfx_age - sfx[v].age; pick = v; }
-    sfx[pick].p = SFX_PCM + SFX_AT[i];
-    sfx[pick].pos = 0; sfx[pick].len = SFX_LEN[i] << 2;
+    sfx[pick].p = sfx_src[i].pcm;
+    sfx[pick].pos = 0; sfx[pick].len = sfx_src[i].len << 2;
     sfx[pick].gain = vel * prj.level[0];
     sfx[pick].sound = i; sfx[pick].age = ++sfx_age;
     sfx_mask |= 1u << pick;
@@ -156,12 +182,38 @@ static inline int32_t sfx_mix(void)           /* (ISR) the next DAC sample of th
     }
     return s >> SFX_SHIFT;
 }
-#else
-#define DRUM_WINDOWS 3
-static int sfx_key(uint32_t n) { (void)n; return 0; }
-static void sfx_on(uint32_t i, uint32_t vel) { (void)i; (void)vel; }
-static void sfx_stop(void) { }
-#endif
+
+/* ---- the block read at power-on (data_apply): the bank, its names, the face (0: the bar's own, art.h), the sounds.
+ * A block that is not whole (it cannot be: the update checks the package) leaves the bank silent and says so. */
+static const uint8_t (*bank_instr)[GENMIDI_INSTR_LEN];
+static const char (*bank_name)[GENMIDI_NAME_LEN];
+static const uint8_t *face_px;
+static const uint16_t *face_pal;
+static uint32_t wad_ok;                       /* the block is whole */
+static char wad_name[17];                     /* its name ("doom1.wad") */
+static uint8_t WAD_NONE[GENMIDI_N][GENMIDI_INSTR_LEN] __attribute__((section(".pool")));   /* the bank when the block */
+static char WAD_NONE_NAME[GENMIDI_N][GENMIDI_NAME_LEN] __attribute__((section(".pool")));    /* is bad: zeros, silent */
+static void data_apply(void)
+{
+    const uint8_t *w = WAD_DATA;
+    uint32_t i, len = rd32(w + 8), cap = rd32(w + 32), bank = rd32(w + 36), face = rd32(w + 40);
+    wad_ok = rd32(w) == WAD_MAGIC && (rd32(w + 4) & 0xFFFFu) == WAD_VER && len >= WAD_HDR && len <= cap &&
+             bank >= WAD_HDR && bank + WAD_BANK_LEN <= len && (!face || (face >= WAD_HDR && face + WAD_FACE_LEN <= len && !(face & 1u))) &&
+             crc32(w + 16, len - 16u) == rd32(w + 12);
+    for (i = 0; i < WAD_NSFX; i++) { sfx_src[i].pcm = 0; sfx_src[i].len = 0; }
+    sfx_any = 0; face_px = 0; face_pal = 0; wad_name[0] = 0;
+    if (!wad_ok) { bank_instr = WAD_NONE; bank_name = WAD_NONE_NAME; return; }
+    bank_instr = (const uint8_t (*)[GENMIDI_INSTR_LEN])(w + bank + 8u);
+    bank_name = (const char (*)[GENMIDI_NAME_LEN])(w + bank + 8u + GENMIDI_N * GENMIDI_INSTR_LEN);
+    if (face) { face_pal = (const uint16_t *)(const void *)(w + face); face_px = w + face + 512u; }
+    for (i = 0; i < WAD_NSFX; i++) {
+        uint32_t o = rd32(w + 48u + 8u * i), n = rd32(w + 52u + 8u * i);
+        if (!n || o < WAD_HDR || o + n > len) continue;
+        sfx_src[i].pcm = (const int8_t *)(const void *)(w + o); sfx_src[i].len = n; sfx_any = 1;
+    }
+    for (i = 0; i < 16u && w[16 + i] >= 32u && w[16 + i] < 127u; i++) wad_name[i] = (char)w[16 + i];
+    wad_name[i] = 0;
+}
 static void part_on(uint32_t t, uint32_t n, uint32_t v)    /* (ISR) a note to the FM voices or a sound */
 {
     if (!t && n >= SFX_KEY) { if (sfx_key(n)) sfx_on(n - SFX_KEY, v); return; }
@@ -413,9 +465,7 @@ static void app_audio(int32_t *out, uint32_t n)
             s_cur = next_native();
         }
         s = s_prev + (((s_cur - s_prev) * (int32_t)rs_phase) >> 16);   /* unity: the OPL's full scale is the DAC's */
-#ifdef DOOMSFX
         if (sfx_mask) s += sfx_mix();
-#endif
         s = boost_q8 == 256 ? (s > 32767 ? 32767 : s < -32768 ? -32768 : s) : soft_clip((s * boost_q8) >> 8);
         out[2u * i] += s;
         out[2u * i + 1u] += s;
@@ -476,7 +526,7 @@ static void engine_init(void)                 /* (ISR off) the chips and the voi
     for (t = 0; t < N_CHIPS; t++) dbopl2_reset(&chip[t]);
     eng.single = set.single;
     eng.limit = set.voices;
-    oplv_init(&eng, GENMIDI_INSTR, eng_write, 0);
+    oplv_init(&eng, bank_instr, eng_write, 0);
     eng.part[0].drum = 1;
     for (t = 0; t < N_TRACKS; t++) { oplv_program(&eng, t, prj.prog[t]); oplv_volume(&eng, t, prj.level[t]); }
 }
@@ -553,8 +603,6 @@ static int slot_program(uint32_t i, const uint8_t *src, uint32_t n)
     return 0;
 }
 #endif
-static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static void wr32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 
 /* The project is bytes only, so its layout is the same everywhere */
 typedef char prj_fits_a_slot[SLOT_HDR + sizeof prj <= SLOT_SIZE ? 1 : -1];   /* 46 376 of 49 136 B */
@@ -781,11 +829,9 @@ static void draw_header(void)
 static void track_name(char *s, uint32_t t)   /* "038 Synth Bass 1" / "36 Bass Drum 1", 18 characters at most */
 {
     char *p;
-    if (t) { p = catn(s, prj.prog[t], 3); *p++ = ' '; catmax(p, GENMIDI_NAME[prj.prog[t]], 14); }
-#ifdef DOOMSFX
-    else if (last_drum >= SFX_KEY) { p = catu(s, last_drum); *p++ = ' '; catmax(p, SFX_NAME[last_drum - SFX_KEY], 14); }
-#endif
-    else { p = catn(s, last_drum, 2); *p++ = ' '; catmax(p, GENMIDI_NAME[GENMIDI_MELODIC + last_drum - 35u], 15); }
+    if (t) { p = catn(s, prj.prog[t], 3); *p++ = ' '; catmax(p, bank_name[prj.prog[t]], 14); }
+    else if (last_drum >= SFX_KEY) { p = catu(s, last_drum); *p++ = ' '; catmax(p, last_drum - SFX_KEY < WAD_NSFX ? SFX_NAME[last_drum - SFX_KEY] : "", 14); }
+    else { p = catn(s, last_drum, 2); *p++ = ' '; catmax(p, bank_name[GENMIDI_MELODIC + last_drum - 35u], 15); }
 }
 static void draw_track(uint32_t t)
 {
@@ -910,7 +956,7 @@ static void draw_scope(void)
                 if (snap[k - 1] < 0 && snap[k] >= 0) { t = k; break; }
             if (part < N_TRACKS && instr < GENMIDI_N) {
                 name[0] = part ? (char)('1' + part) : 'D'; name[1] = ' ';
-                catmax(name + 2, GENMIDI_NAME[instr], 7);
+                catmax(name + 2, bank_name[instr], 7);
             } else { name[0] = '-'; name[1] = 0; }
             cv_text((int32_t)x0 + 3, 0, &FONT_S, name, part < N_TRACKS ? TRK_COL[part] : C_MUTE);
             cv_line((int32_t)x0 + 2, 34, (int32_t)x0 + (int32_t)SC_BOXW - 3, 34, C_SCOPE_AXIS);
@@ -1021,7 +1067,7 @@ static void draw_bar_frame(void)
     cv_rect(0, 0, 240, 1, C_BAR_LT); cv_rect(0, 0, 1, 64, C_BAR_LT);
     cv_rect(0, 63, 240, 1, C_BAR_DK); cv_rect(239, 0, 1, 64, C_BAR_DK);
     for (i = 0; i < 4u; i++) { cv_rect(RIVET[i][0], RIVET[i][1], 2, 2, C_BAR_DK); cv_pset(RIVET[i][0], RIVET[i][1], C_BAR_LT); }
-    cv_inset(5, 5, 52, 28); cv_inset(61, 5, 26, 28); cv_inset(91, DOOMFACE_BOX_Y, 52, DOOMFACE_BOX_H); cv_inset(147, 5, 50, 28); cv_inset(201, 5, 34, 28);
+    cv_inset(5, 5, 52, 28); cv_inset(61, 5, 26, 28); cv_inset(91, face_px ? 1 : 5, 52, face_px ? 62 : 54); cv_inset(147, 5, 50, 28); cv_inset(201, 5, 34, 28);
     cv_tiny(16, 37, "TEMPO", C_LABEL); cv_tiny(65, 37, "PAT", C_LABEL); cv_tiny(154, 37, "VOICES", C_LABEL); cv_tiny(206, 37, "STEP", C_LABEL);
     cv_blit(0, BAR_Y);
 }
@@ -1034,18 +1080,17 @@ static void draw_bar_pat(uint32_t pat, uint32_t next)   /* the pattern; one queu
     if (next < SEQ_PATTERNS) cv_tiny(17, 17, s, C_ACC);
     cv_blit(62, BAR_Y + 6u);
 }
-#ifdef DOOMFACE
-/* Doom's face at twice its size, 48 x 60 in a box the bar's full height: the 24 x 31 window less its bottom row
- * (only the most beaten frames reach it, with a row of chin) */
-static void draw_bar_face(uint32_t frame, uint32_t nod)   /* nod: 2 px lower, on the beat */
+/* Doom's face (the block's: face_px) at twice its size, 48 x 60 in a box the bar's full height: the 24 x 31 window
+ * less its bottom row (only the most beaten frames reach it, with a row of chin) */
+static void draw_bar_doomface(uint32_t frame, uint32_t nod)   /* nod: 2 px lower, on the beat */
 {
-    const uint8_t *px = DOOMFACE_PX[frame];
+    const uint8_t *px = face_px + frame * DOOMFACE_W * DOOMFACE_H;
     uint32_t x, y;
     cv_begin(50, 60, C_BLACK);
     for (y = 0; y < 30u; y++)
         for (x = 0; x < DOOMFACE_W; x++) {
             uint32_t c = px[y * DOOMFACE_W + x];
-            if (c) cv_rect(1 + 2 * (int32_t)x, 2 * (int32_t)y + (nod ? 2 : 0), 2, 2, DOOMFACE_PAL[c]);
+            if (c) cv_rect(1 + 2 * (int32_t)x, 2 * (int32_t)y + (nod ? 2 : 0), 2, 2, face_pal[c]);
         }
     cv_blit(92, BAR_Y + 2u);
 }
@@ -1065,14 +1110,12 @@ static uint32_t doomface_frame(uint32_t state, uint32_t evil, uint32_t glance, u
     if (evil) return DOOMFACE_EVL(state);
     return DOOMFACE_ST(state, glance ? ((beat >> 2) & 1u ? 0u : 2u) : 1u);
 }
-#else
-static void draw_bar_face(uint32_t mood, uint32_t nod)
+static void draw_bar_face(uint32_t mood, uint32_t nod)   /* the bar's own face (the block has no Doom face) */
 {
     cv_begin(50, 52, C_BLACK);
     cv_sprite(3, 4 + (nod ? 2 : 0), FACE_W, FACE_H, FACE_PX[mood], FACE_PAL);
     cv_blit(92, BAR_Y + 6u);
 }
-#endif
 static void draw_bar_voices(uint32_t held, uint32_t ringing, uint32_t n)   /* bit v: voice v holds a note / still sounds;
                                                                            * n voices: a row of nine a chip */
 {
@@ -1126,7 +1169,7 @@ static void draw_mixer_strip(uint32_t t, uint32_t voices, uint32_t lamp)
     cv_begin(48, 154, t == sel ? C_SELBG : C_BLACK);
     s[0] = t ? (char)('1' + t) : 'D'; s[1] = 0;
     cv_text(20, 1, &FONT_S, s, col);
-    {   char *e = t ? catmax(s, GENMIDI_NAME[prj.prog[t]], 7) : cat(s, "DRUMS");   /* centred: 6 px a character */
+    {   char *e = t ? catmax(s, bank_name[prj.prog[t]], 7) : cat(s, "DRUMS");   /* centred: 6 px a character */
         cv_tiny(24 - 3 * (int32_t)(e - s), 20, s, t == sel ? C_TXT : C_MUTE);
     }
     cv_rect(13, 32, 18, 90, C_BAR_DK);                         /* the fader's slot */
@@ -1201,13 +1244,13 @@ static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
     }
     if (a == 3u && b < N_SLOTS) return (uint32_t)slot_used(b);
     if (a == 5u && b < SEQ_SONG_ROWS) return prj.song[b][0] | (uint32_t)prj.song[b][1] << 8 | (uint32_t)prj.song[b][2] << 16;
-#ifdef DOOMSFX
     if (a == 6u) {
         uint32_t v, on = 0;
         for (v = 0; v < SFX_VOICES; v++) on |= sfx[v].len && sfx[v].sound == b;
-        return c == 0u ? sfx_mask : c == 1u ? sfx_age : c == 2u ? on : 0u;
+        return c == 0u ? sfx_mask : c == 1u ? sfx_age : c == 2u ? on : c == 3u && b < WAD_NSFX ? sfx_src[b].len : 0u;
     }
-#endif
+    if (a == 7u) return c == 0u ? wad_ok : c == 1u ? face_px != 0 : c == 2u ? sfx_any : c == 3u ? (uint32_t)DRUM_WINDOWS : 0u;
+    if (a == 8u && b < GENMIDI_N) return c < 36u ? bank_instr[b][c] : c < 68u ? (uint8_t)bank_name[b][c - 36u] : 0u;
     return 0;
 }
 #endif
@@ -1277,13 +1320,13 @@ static void app_main(void)
     uint32_t lfo_used = 0, lfo_was = 0;      /* LFO: a key was pressed while it was held (then its release is no tap) */
     uint32_t t_ui = 0, t_batt = 0, t_scope = 0, t_cpu = 0, keys_prev = 0, redraw = 1, t, i, entered = 0;
     uint32_t set_dirty = 0, t_change = 0, cpu = 0, stolen_seen = 0, t_stolen = 0, beat_seen = 0, t_beat = 0, pat_want, beat_new;
-#ifdef DOOMFACE
     uint32_t pat_seen = 0xFFu, t_evil = 0;    /* the pattern last seen, and when it changed: the evil grin */
-    uint32_t face_state = 0, face_peak = 0;   /* the face's state shown, and the worst since the last beat */
-#endif
+    uint32_t face_state = 0, face_peak = 0;   /* Doom's face: the state shown, and the worst since the last beat */
 #ifdef DINGHY_HOST
     host_slots_read();
 #endif
+    data_apply();                             /* the WAD block: before the engine, which plays its bank */
+    if (!wad_ok) { msg = "WAD DATA BAD: REINSTALL"; msg_until = fm1_ms + 0x7FFFFFFFu; }
     if (settings_load(&set, sizeof set)) settings_load(&set, SET_OLD_LEN);   /* an older build's: KEY TRANSPOSE 0 */
     if (set.ver < 2u) { set.ver = 2; set.midi_block = 0; }   /* 1: a block of four, the drums on 10; now 1-5 */
     if (set.midi_block > MIDI_FIRST_MAX) set.midi_block = 0;
@@ -1603,7 +1646,7 @@ static void app_main(void)
             k = voices_used;
             mood = overload ? FACE_KO : (k >= eng.limit || (t_stolen && fm1_ms - t_stolen < 400u)) ? 4u :   /* by thirds of the voices */
                    3u * k >= 2u * eng.limit ? 3u : 3u * k >= eng.limit ? 2u : k >= 1u ? 1u : 0u;
-#ifdef DOOMFACE
+            if (face_px) {
             if (sq.pat != pat_seen) { if (pat_seen != 0xFFu && sq.playing) t_evil = fm1_ms | 1u; pat_seen = sq.pat; }
             {   uint32_t now = overload ? (uint32_t)DF_DEAD : t_stolen && fm1_ms - t_stolen < 400u ? (uint32_t)DF_HIT :
                                k >= eng.limit ? (uint32_t)DF_ALL : mood, fr;
@@ -1615,12 +1658,12 @@ static void app_main(void)
                 nod = sq.playing && t_beat && fm1_ms - t_beat < 90u;
                 fr = doomface_frame(face_state, t_evil && fm1_ms - t_evil < 1000u,
                                     sq.playing && t_beat && (beat_seen & 3u) == 0u && fm1_ms - t_beat < 60000u / bpm, beat_seen);
-                SHOW(S_FACE, fr | nod << 8, draw_bar_face(fr, nod));
+                SHOW(S_FACE, fr | nod << 8, draw_bar_doomface(fr, nod));
             }
-#else
+            } else {
             nod = sq.playing && t_beat && fm1_ms - t_beat < 90u;
             SHOW(S_FACE, mood | nod << 4, draw_bar_face(mood, nod));
-#endif
+            }
             SHOW(S_STEP, edit ? cur + 1u : sq.playing ? sq.pos[sel] + 1u : 0u, draw_bar_step(shown[S_STEP]));
             {   const seq_step *st = &pat_now()->step[sel][cur];
                 uint32_t gate = step_gate(st), vel = seq_step_count(st) ? st->vel[0] : 0u;

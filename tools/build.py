@@ -7,15 +7,16 @@ firmware/bsp/): the app, the update loader and an installable .fwsc package.
   tools/build.py GENMIDI=path [FACE=path] [SFX=path] [PROJECT=a.dmp[,b.dmp...]] [--release X.Y[-suffix]]
 
 GENMIDI (an argument, --genmidi, or the environment variable) is a WAD with a GENMIDI lump or the lump as an .op2
-file: the instrument bank built into the firmware (tools/genmidi2c.py makes build/gen/genmidi.h from it; none is in
-the repository, tools/get_genmidi.sh fetches two free ones).
+file: the instrument bank (none is in the repository, tools/get_genmidi.sh fetches two free ones).
 
-FACE (optional, the same three ways) is a Doom WAD: the status bar then shows Doom's face from it
-(tools/doomface.py makes build/gen/doomface.h). That is id Software's art, so a release build refuses it.
+FACE (optional, the same three ways) is a Doom WAD: the status bar then shows Doom's face from it.
+SFX (optional, the same three ways) is a Doom WAD: its sound effects then play on the drum track from key 82.
+A release build takes FACE= and SFX= only from Freedoom's WAD (BSD-3-Clause; its FREEDOOM lump): anyone else's art
+and sounds are theirs, for your own unit.
 
-SFX (optional, the same three ways) is a Doom WAD: its sound effects then play on the drum track from key 82
-(tools/doomsfx.py makes build/gen/doomsfx.h). Freedoom's WAD (BSD-3-Clause) may go into a release; any other WAD's
-sounds are its owner's, so a release build refuses them.
+The three go into one block after the code (tools/wadblob.py; firmware/app.ld _wad_blob), which the web patcher
+(web/) replaces with another WAD's in a release package. A --release build also copies its package to
+web/doomed.fwsc, the one the page patches.
 
 PROJECT (optional, the same three ways) is one or more project files, comma-separated (tools/fm1_projects.py backup
 makes them): slot 1, 2, ... get them at power-on, each only when its slot is empty (tools/fm1_projects.py header
@@ -36,6 +37,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -49,6 +51,9 @@ LDR = OUT / "loader"
 sys.path.insert(0, str(SRC / "tools"))
 import fm1pkg_make  # noqa: E402
 import genmidi2c  # noqa: E402
+import wadblob  # noqa: E402
+import doomface  # noqa: E402
+import doomsfx  # noqa: E402
 import lz4blk  # noqa: E402
 
 APP_XIP = 0x02000120                # app.bin offset 0 in the XIP map; the SPL jumps here
@@ -67,8 +72,6 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 
-DOOMFACE = False                 # FACE=path given: the bar draws doomface.h (main)
-DOOMSFX = False                  # SFX=path given: the drum track plays doomsfx.h (main)
 SHIPPED = False                  # PROJECT= given: empty slots get shipped.h's projects (main)
 PRODUCT = "FM-1_950"                # DOOMed: 95N, not on the hub (the installers resume update loaders named FM-1_9NN)
 VERSION = None                      # APP_VER for release builds
@@ -173,13 +176,12 @@ def build_loader():
 
 # ---- app
 
-def build_app():
+def build_app(wad):
     inc = [*BSP_INC, "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", "-Ibuild/gen"]   # hal/: DOOMed's own hardware files; build/gen: genmidi.h
     # the app (platform included) at -Os like Dinghy: at -O2 the USB stack babbles on the device (USB-MIDI IN,
     # dinghy tools/build.py; OPLBOX 0.4.1 dropped off USB on every SysEx). The OPL core, the budget, is its own
     # object at -O2.
     flags = [*CFLAGS, *inc, f'-DFELUCCA_ID="{PRODUCT}"', f'-DAPP_VER="{VERSION or "0.0"}"', f"-DDBOPL2_SCOPE_N={SCOPE_N}",
-             *(["-DDOOMFACE=1"] if DOOMFACE else []), *(["-DDOOMSFX=1"] if DOOMSFX else []),
              *(["-DSHIPPED_PROJECTS=1"] if SHIPPED else [])]
     core = [*[f for f in CFLAGS if f != "-Os"], "-O2", *inc, "-DDBOPL2_ON_DEVICE", f"-DDBOPL2_SCOPE_N={SCOPE_N}"]
     tc_all(("cc", "-c", BSP / "chip" / "crt0.S", "-o", OUT / "crt0.o"),
@@ -220,6 +222,17 @@ def build_app():
             img += b"\xff" * (load - APP_XIP - len(img))
             img += blob
     img += b"\xff" * (-len(img) % 4)
+    # the WAD block (tools/wadblob.py) at _wad_blob, after everything else
+    at, cap = symv("_wad_blob") - APP_XIP, symv("_wad_cap")
+    if len(img) > at:
+        raise SystemExit(f"the code ends at app offset {len(img):#x}, past the WAD block's {at:#x} (firmware/app.ld)")
+    if len(wad) > cap:
+        raise SystemExit(f"the WAD block is {len(wad)} B, the room is {cap} B")
+    code = len(img)
+    img += b"\xff" * (at - len(img)) + wad
+    img[at + 32:at + 36] = cap.to_bytes(4, "little")      # its capacity, then its CRC again
+    img[at + 12:at + 16] = (zlib.crc32(img[at + 16:at + len(wad)]) & 0xFFFFFFFF).to_bytes(4, "little")
+    print(f"wad      {len(wad)} B of {cap} at app offset {at:#x}; code {code} B of {at}")
     (OUT / "doomed.bin").write_bytes(img)
     return bytes(img), syms, dis, rt
 
@@ -312,7 +325,7 @@ def mmio_check():
 
 
 def main():
-    global PRODUCT, VERSION, DOOMFACE, DOOMSFX, SHIPPED
+    global PRODUCT, VERSION, SHIPPED
     ap = argparse.ArgumentParser()
     ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_9XY, version string X.Y")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
@@ -347,24 +360,28 @@ def main():
     except genmidi2c.GenmidiError as e:
         raise SystemExit(f"build: GENMIDI: {e}")
     GEN.mkdir(parents=True, exist_ok=True)
-    (GEN / "genmidi.h").write_text(genmidi2c.c_table(lump, genmidi2c.source_name(genmidi)))
+    for old in ("genmidi.h", "doomface.h", "doomsfx.h"):     # an earlier build's tables
+        (GEN / old).unlink(missing_ok=True)
     subprocess.run([sys.executable, str(SRC / "tools" / "gen_art.py"), "-o", str(GEN / "art.h")], check=True)
-    (GEN / "doomface.h").unlink(missing_ok=True)       # a face from an earlier build never comes along unasked
-    if face and a.release:
-        raise SystemExit("build: FACE= is id Software's art, for your own unit: not in a --release build")
-    if face:                        # the Doom face from your own WAD: id's art, for your own unit (LICENSING.md)
-        if subprocess.run([sys.executable, str(SRC / "tools" / "doomface.py"), face, "-o", str(GEN / "doomface.h")]).returncode:
-            raise SystemExit("build: FACE: no face taken (above)")
-        DOOMFACE = True
-    (GEN / "doomsfx.h").unlink(missing_ok=True)        # nor sounds
-    if sfx:                         # sound effects from a WAD: Freedoom's may be released, anyone else's are theirs
-        if subprocess.run([sys.executable, str(SRC / "tools" / "doomsfx.py"), sfx, "-o", str(GEN / "doomsfx.h")]).returncode:
-            raise SystemExit("build: SFX: no sounds taken (above)")
-        if a.release and "#define DOOMSFX_FREE 1" not in (GEN / "doomsfx.h").read_text():
-            (GEN / "doomsfx.h").unlink()
-            raise SystemExit("build: SFX= is not Freedoom's WAD: its sounds are its owner's, for your own unit: not in a "
-                             "--release build (freedoom1.wad is BSD-3-Clause: tools/get_genmidi.sh keeps it in .cache/freedoom/)")
-        DOOMSFX = True
+
+    def freedoom(path):
+        return "FREEDOOM" in doomsfx.lumps(path)
+    for what, path in (("FACE", face), ("SFX", sfx)):    # Freedoom's may be released, anyone else's are theirs
+        if path and a.release and not freedoom(path):
+            raise SystemExit(f"build: {what}= is not Freedoom's WAD: its {'art' if what == 'FACE' else 'sounds'} are its "
+                             "owner's, for your own unit: not in a --release build (freedoom1.wad is BSD-3-Clause: "
+                             "tools/get_genmidi.sh keeps it in .cache/freedoom/)")
+    try:
+        fc = doomface.extract(face) if face else None
+        snd, free = doomsfx.extract(sfx) if sfx else (None, False)
+        blob, report = wadblob.build(lump, fc, snd, Path(sfx or face or genmidi).name, None,
+                                     free and (not face or freedoom(face)))
+    except (doomface.FaceError, doomsfx.SfxError, wadblob.BlobError) as e:
+        raise SystemExit(f"build: {e}")
+    (GEN / "wadblob.bin").write_bytes(blob)
+    missing = [n for n, why in report if why != "ok"]
+    if sfx and missing:
+        print(f"warning: SFX: {sfx} has no {', '.join(missing)}: those keys stay silent")
     (GEN / "shipped.h").unlink(missing_ok=True)        # nor projects
     if project:                     # your projects, into the empty slots at power-on
         files = [f for f in project.split(",") if f]
@@ -389,7 +406,7 @@ def main():
             print(f"warning: SDK {rel} differs from AC79NN_SDK_V1.2.1; the package will not match the reference")
     OUT.mkdir(parents=True, exist_ok=True)
     ota = build_loader()
-    img, syms, dis, rt = build_app()
+    img, syms, dis, rt = build_app(blob)
     errors, notes = check(img, syms, dis, rt)
     hal_err = mmio_check()
     errors += hal_err
@@ -406,6 +423,10 @@ def main():
     print(f"app      {OUT / 'doomed.bin'}  {len(img)} B")
     print(f"loader   {LDR / 'ota.bin'}  {len(ota)} B")
     print(f"package  {OUT / name}  {len(pkg)} B, identity {PRODUCT}")
+    if a.release:                   # the package the web patcher (web/) starts from
+        (SRC / "web").mkdir(exist_ok=True)
+        (SRC / "web" / "doomed.fwsc").write_bytes(pkg)
+        print(f"web      {SRC / 'web' / 'doomed.fwsc'}")
     return 0
 
 

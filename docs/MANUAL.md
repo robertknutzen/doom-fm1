@@ -153,9 +153,9 @@ leave.
 The 27 keys play the selected track: melodic tracks from F3 at octave 0, the drums from key 35 (Acoustic Bass
 Drum) at window 1. They play at the key velocity set in the menu.
 
-## Sound effects (built with `SFX=`)
+## Sound effects (built with `SFX=`, or from the web patcher)
 
-A firmware built with `SFX=` (see the README) plays 26 of Doom's sound effects on the drum track, from key 82.
+A firmware built with `SFX=`, or patched with a WAD in the web patcher (see the README), plays 26 of Doom's sound effects on the drum track, from key 82.
 OCT+ past `W3` gives the `FX` window: the keys from F3 up are the sounds below, and the top key is silent. They
 are entered, recorded, muted and soloed like any drum note, and the drums' MIDI channel plays them too.
 

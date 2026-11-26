@@ -50,10 +50,14 @@ No sound is in this tree either. A firmware built with `SFX=` contains the sound
 - `doom1.wad` / `doom.wad` / `doom2.wad`: id Software's. Build from them only for your own use. `--release` refuses
   any WAD that is not Freedoom's.
 
+The web patcher (`web/`) does the same in a browser: the firmware it makes carries the bank, face and sounds of the
+WAD it was given, under that WAD's licence. Made from id Software's WADs, it is for your own FM-1. The page and its
+release package (Freedoom's data) can be shared; the patched firmware only when the WAD's licence allows.
+
 ## Trademarks
 
 "Doom" is a trademark of id Software. "Felucca" and "Hügelton Instruments" are names of Hügelton Instruments.
 "M-VAVE" and "FM-1" belong to their owners. DOOMed is not made or endorsed by any of them. The status bar's art is
 original and drawn by `tools/gen_art.py`. No game graphics are in this tree. A build given `FACE=` takes Doom's
 status-bar face from that WAD (`tools/doomface.py`): id Software's art, so keep such a build to yourself, as with
-their GENMIDI. `--release` refuses it.
+their GENMIDI. `--release` takes it only from Freedoom's WAD (BSD-3-Clause), whose face is its own art.

@@ -37,6 +37,32 @@ with saving and loading, the voice count and the mixer in use. The host simulato
 
 The manual, starting with a step-by-step walkthrough, is [docs/MANUAL.md](docs/MANUAL.md).
 
+## Your WAD in a browser (web patcher)
+
+The easiest way to get your own Doom's instruments, face and sound effects onto an FM-1, with no build tools: a
+page that takes a release firmware (Freedoom's data built in), puts your WAD's bank, face and 26 sounds into it,
+and installs it over USB.
+
+```sh
+python3 tools/serve_web.py               # then open http://localhost:8000 in Chrome, Edge or Firefox
+```
+
+1. Connect the FM-1 with a USB data cable and switch it on.
+2. Choose your WAD (`doom1.wad`, `doom.wad`, `doom2.wad`, `freedoom2.wad`, or a PWAD). The page shows what it found:
+   the bank, the face, which of the 26 sounds, and how much of the firmware's room they take.
+3. Press **Install on the FM-1** and allow MIDI access. The bar goes green when the FM-1 has restarted with it.
+
+The WAD never leaves your computer: the page reads it and patches the firmware in the browser (`web/wad.js`,
+`web/fwsc.js`) and installs it over WebMIDI (`web/install.js`, the same update as `tools/fm1_install.py`). Whatever
+a WAD lacks is kept from the firmware: a PWAD with three sounds changes those three. **Download .fwsc** saves the
+patched firmware instead, for `tools/fm1_install.py` or a browser without WebMIDI (Safari). Installing keeps the six
+project slots and the settings. A firmware made from a WAD that isn't free (anything but Freedoom's) is for your own
+FM-1: don't share it.
+
+The page patches `web/doomed.fwsc`, which a release build writes (below, with Freedoom's WAD for `GENMIDI=`,
+`FACE=` and `SFX=`). WebMIDI needs `https` or `localhost`, so open the page through `tools/serve_web.py`, not as a
+file; `web/` can also be published as it is (GitHub Pages, say) with a release package beside it.
+
 ## The instrument bank
 
 No GENMIDI data is in this repository. The build takes it as an argument: a WAD with a GENMIDI lump (`doom.wad`,
@@ -58,12 +84,12 @@ instrument data, so keep such a build to yourself.
 ```
 
 `FACE=` takes the status-bar face (the `STF*` patches and the `PLAYPAL` colours) from a Doom WAD at build time
-(`tools/doomface.py`). The bar then shows it at twice its size in place of DOOMed's own face. The voices are its
+(`tools/doomface.py`; or later, from the web patcher). The bar then shows it at twice its size in place of DOOMed's own face. The voices are its
 health: the more you hold, the more beaten it looks. A note cut to make room is a hit (ouch), every voice held is a
 rampage, a new pattern gives the evil grin, and an audio overload is death. While playing it nods on every beat,
 glances for a beat at the start of each bar (right and left on alternate bars), and changes its look only on the
 beat. Nothing of it is in this repository. It is id Software's art, so a firmware built with it is for your own
-FM-1, and `--release` refuses it.
+FM-1, and `--release` takes `FACE=` only from Freedoom's WAD.
 
 ## Doom's sound effects on the drum track (optional)
 
@@ -77,6 +103,10 @@ demons) from a Doom WAD at build time (`tools/doomsfx.py`, which lists them). Th
 82: OCT+ past `W3` reaches the `FX` window. Freedoom's WAD (BSD 3-clause; `tools/get_genmidi.sh` keeps it in
 `.cache/freedoom/`) has its own recordings under the same names, and a release build may carry them. Any other WAD's
 sounds are its owner's: `--release` refuses them.
+
+The bank, the face and the sounds go into one block after the code (`tools/wadblob.py`, which has its layout;
+`firmware/app.ld`: from `0x02022000`, 442,588 bytes of room). The firmware reads them from there at power-on, and
+that block is what the web patcher replaces.
 
 ## Projects: backup, restore, and built in (optional)
 
@@ -167,6 +197,9 @@ refuse to install, so do not put upstream OPLBOX on such a unit.
 | `tools/gen_art.py` | the status bar's pixel art |
 | `tools/doomface.py` | Doom's status-bar face from your WAD, for `FACE=` |
 | `tools/doomsfx.py` | Doom's sound effects from a WAD, for `SFX=` |
+| `tools/wadblob.py` | the bank, face and sounds as the one block the firmware reads |
+| `web/` | the web patcher: `index.html`, `wad.js` (a WAD to the block), `fwsc.js` (a package opened, patched, sealed), `install.js` (the update over WebMIDI) |
+| `tools/serve_web.py` | serves `web/` on localhost |
 | `tools/fm1_projects.py` | back up and restore projects over USB; projects built in, for `PROJECT=` |
 | `tests/` | the host simulator and the tests above |
 
