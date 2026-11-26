@@ -183,6 +183,33 @@ DOOMed accepts both flash chips FM-1s carry: the Puya P25Q80 (`0x856014`) and, o
 (`0xB36014`). Upstream OPLBOX accepts only the first. On a newer unit it saves nothing and its updater and rescue
 refuse to install, so do not put upstream OPLBOX on such a unit.
 
+### Switching firmwares: your data
+
+- **Back up before you install.** DOOMed's six project slots use the same flash area where OPLBOX keeps its
+  songs (`0x98000`–`0xE0000`). Another firmware's data there shows as empty slots in DOOMed. It is not read
+  and not erased, but saving a project over a slot overwrites it.
+- **Leaving DOOMed:** back up your projects first (`tools/fm1_projects.py backup`), then install the other
+  firmware with its own updater (M-VAVE's updater for the stock firmware). DOOMed projects do not carry over.
+- During an install, keep the FM-1 charged and the cable steady, and close other MIDI apps. If an install is
+  cut off, the USB rescue (**OCT−** at power-on) or [m-bootloader](https://github.com/jvitkauskas/m-bootloader)
+  gets you back.
+
+Flash map (1 MiB). DOOMed's firmware only erases or programs the ranges marked *written by the firmware*.
+Each slot and the settings sector has a magic word and a CRC-32, and is written header last. A slot or sector
+that fails the check counts as empty.
+
+| Range | What | Written by |
+|---|---|---|
+| `0x00000`–`0x04000` | flash head: JieLi's boot code, or m-bootloader in its place | nothing in DOOMed |
+| `0x04000`–`0x93000` | the firmware image and the WAD data | the update loader only |
+| `0x93000`–`0x97000` | update records | the update loader (erases a finished one) |
+| `0x97000`–`0x98000` | Felucca data area, unused by DOOMed | nothing in DOOMed |
+| `0x98000`–`0xE0000` | project slots 1–6, 48 KiB each, 4 KiB-aligned | the firmware (SAVE, USB restore) |
+| `0xE0000`–`0xE5000` | update-loader staging | the firmware (when an update starts) |
+| `0xE5000`–`0xFC000` | update records (the stock firmware's at `0xE8F00`) | the update loader (erases a finished one) |
+| `0xFC000`–`0xFD000` | DOOMed settings (GLO page) | the firmware |
+| `0xFD000`–`0x100000` | rest of Felucca's globals area | nothing in DOOMed |
+
 ## Files
 
 | | |
