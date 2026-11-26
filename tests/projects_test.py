@@ -92,6 +92,10 @@ def main():
     writes = [b for c, b in rs if c == fp.WRITE]
     check(len(info) == 2 and fp.parse_info(info[0]) == (6, size, [True] + [False] * 5),
           f"INFO before: {info and fp.parse_info(info[0])}")
+    check(info and len(info[0]) == 10 and fp.flash_of(info[0]) == "not reported (host simulator)",
+          f"INFO's flash ID: {info and fp.flash_of(info[0])}")
+    check(fp.flash_of(bytes([1, 6, 0, 0, 0, 0, 0, 0x14, 0x60, 0xB3])) == "UC25HQ80 (0xb36014)" and
+          fp.flash_of(bytes(7)) is None, "flash_of names the parts")
     check(len(info) == 2 and fp.parse_info(info[1])[2] == [True, False, True, False, False, False],
           f"INFO after: {info[1:] and fp.parse_info(info[1])}")
     data = b"".join(b[6:] for b in reads[:-1] if b[0] == 0)

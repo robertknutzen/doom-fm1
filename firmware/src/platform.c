@@ -92,6 +92,7 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
 #include "fm1_flash.h"
 #include "flash_id.h"                           /* FL_JEDEC_OK: both flash parts FM-1s carry */
 static uint8_t flash_ok;
+static uint32_t flash_jedec;                   /* the part's JEDEC ID, read at boot (USB INFO reports it) */
 static int st_read(uint32_t off, void *dst, uint32_t n)
 {
     uint8_t *d = dst;
@@ -439,7 +440,8 @@ void fm1_cstart(void)
                                                  * sgarrettnelson. Idempotent; lcd_init() does it again later. */
     if (boot_mode == BOOT_RECOVERY || recovery_key())
         recovery_main();                        /* OCT- at power-on: the USB rescue */
-    flash_ok = FL_JEDEC_OK(FL_FAR(fl_jedec_ram)());
+    flash_jedec = FL_FAR(fl_jedec_ram)();
+    flash_ok = FL_JEDEC_OK(flash_jedec);
     fl_plain_window_init();                     /* the project slots are read through XIP (doomed.c slot_ptr): without
                                                  * the plain window they read decrypted, and every slot looks empty */
     ota_boot_cleanup();

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Back up and restore DOOMed's projects over USB-MIDI, and build them into a firmware.
 
-  tools/fm1_projects.py list                          the six slots: used or empty
+  tools/fm1_projects.py list                          the six slots: used or empty, and the flash chip
   tools/fm1_projects.py backup [SLOT ...] [-o DIR]    used slots (or these) -> DIR/slotN.dmp (DIR: projects/)
   tools/fm1_projects.py restore FILE SLOT [--yes]     FILE into slot SLOT (1-6); asks before replacing a used one
   tools/fm1_projects.py header FILE ... -o OUT.h      the files as a C header for the build (PROJECT=)
@@ -141,9 +141,23 @@ def parse_info(b):
     return b[1], struct.unpack_from("<I", b, 2)[0], [bool(b[6] >> i & 1) for i in range(b[1])]
 
 
+FLASH_PARTS = {0x856014: "Puya P25Q80", 0xB36014: "UC25HQ80"}
+
+
+def flash_of(b):
+    """the flash chip an INFO reply names: "UC25HQ80 (0xb36014)", or None from a DOOMed that does not report it"""
+    if len(b) < 10:
+        return None
+    jedec = b[7] | b[8] << 8 | b[9] << 16
+    if not jedec:
+        return "not reported (host simulator)"
+    return f"{FLASH_PARTS.get(jedec, 'unknown part')} ({jedec:#08x})"
+
+
 class Link:
     def __init__(self, link):
         self.link = link
+        self.flash = None
 
     def ask(self, cmd, body, timeout=2.0, tries=3):
         for _ in range(tries):
@@ -161,7 +175,9 @@ class Link:
         raise ProjectError(f"no answer to command {cmd:#x}: is the FM-1 running a DOOMed with project backup?")
 
     def info(self):
-        return parse_info(self.ask(INFO, b""))
+        b = self.ask(INFO, b"")
+        self.flash = flash_of(b)
+        return parse_info(b)
 
     def read_slot(self, slot, size):
         img = bytearray()
@@ -233,6 +249,7 @@ def main():
             link = Link(dev.link)
             slots, size, used = link.info()
             if a.what == "list":
+                print(f"flash: {link.flash or 'not reported (a DOOMed before the flash-ID INFO)'}")
                 for i in range(slots):
                     print(f"slot {i + 1}: {'used' if used[i] else 'empty'}")
             elif a.what == "backup":

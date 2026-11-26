@@ -40,14 +40,12 @@ Things to check on the first run:
 
 ## Going back to M-VAVE's firmware
 
-DOOMed keeps the stock update path. Install M-VAVE's official V15 package (the `.fwsc` from M-VAVE's update) the
-same way, from the running DOOMed:
+DOOMed keeps the stock update path: install V15 or V16 with M-VAVE's own updater (M-Updater) while DOOMed runs.
+This was done on the author's unit. `tools/fm1_install.py` installs only Felucca-family packages and refuses
+M-VAVE's (`--force` overrides that, but that route has not been tried). The FM-1 Firmware Hub works too.
 
-```sh
-python3 tools/fm1_install.py path/to/M-VAVE-V15.fwsc
-```
-
-You can also use M-VAVE's updater or the FM-1 Firmware Hub. To go back to the previous custom firmware, install
+Expect broken presets on the stock firmware afterwards (garbage names, notes that do not stop). See "Tested on" in
+the README. Reset Patches and reinstalling do not fix them. To go back to the previous custom firmware, install
 its `.fwsc` the same way. DOOMed's projects in slots 0x98000-0xE0000 are left in place. Felucca-family firmware
 that uses that area will overwrite them.
 
@@ -67,6 +65,6 @@ that uses that area will overwrite them.
 
 ## Your unit's flash chip
 
-`fm1_install.py --info` does not report the flash chip. If you have not checked which chip your unit has, assume
-it may be the UC25HQ80. DOOMed and Dinghy after `f77bf03` handle it. Upstream OPLBOX and older firmware do not.
+`fm1_install.py --info` does not report the flash chip, but once DOOMed runs, `tools/fm1_projects.py list` does
+(`flash: UC25HQ80 (0xb36014)`). Before you have checked which chip your unit has, assume it may be the UC25HQ80. DOOMed and Dinghy after `f77bf03` handle it. Upstream OPLBOX and older firmware do not.
 Installing one of those on a UC25HQ80 unit leaves only the boot ROM (step 4) as a way back.

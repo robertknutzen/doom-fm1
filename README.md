@@ -183,6 +183,29 @@ DOOMed accepts both flash chips FM-1s carry: the Puya P25Q80 (`0x856014`) and, o
 (`0xB36014`). Upstream OPLBOX accepts only the first. On a newer unit it saves nothing and its updater and rescue
 refuse to install, so do not put upstream OPLBOX on such a unit.
 
+**Tested on:** DOOMed has only been tested on one FM-1, the author's, which has the UC25HQ80 flash chip
+(`0xB36014`) and the stock bootloader. On that unit DOOMed has been:
+
+- installed over another custom firmware,
+- installed over official V16 (`FM-1_016`), with the projects restored from a backup afterwards,
+- updated over itself many times.
+
+Installing straight from official V15 has not been tested. Nor has installing with
+[m-bootloader](https://github.com/jvitkauskas/m-bootloader) on the unit. It should work, since DOOMed never writes
+the boot area, but it is untested.
+
+DOOMed should also work on the older Puya P25Q80 (`0x856014`), the chip OPLBOX and Felucca were first written
+for. DOOMed uses their flash code unchanged, and both chips take the same commands. But it has not been tested on
+a P25Q80. To see which chip your unit has, run `tools/fm1_projects.py list` once DOOMed is installed.
+
+Going back to M-VAVE's firmware leaves its presets broken. On this unit, after it had run several custom firmwares,
+V15 and V16 both showed garbage preset names and notes that never stopped. Reset Patches and reinstalling did not
+fix it. According to m-bootloader's spec, M-VAVE's firmware keeps its data, the presets presumably included, in
+`0x93000`–`0xE9000`. DOOMed's project slots sit in that area, as other custom firmwares' data does, and official
+updates do not rewrite it. m-bootloader's README says only a full flash backup with the original area brings the
+presets back, so take one with M-Flasher (linked from [m-bootloader](https://github.com/jvitkauskas/m-bootloader))
+before you install any custom firmware.
+
 ### Switching firmwares: your data
 
 - **Back up before you install.** DOOMed's six project slots use the same flash area where OPLBOX keeps its

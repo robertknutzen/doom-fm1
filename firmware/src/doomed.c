@@ -1259,7 +1259,8 @@ static uint32_t host_cell(uint32_t a, uint32_t b, uint32_t c)
 static const char *app_crash_note(uint32_t i) { (void)i; return 0; }
 /* ---- project backup over USB (tools/fm1_projects.py), in the updater's framing: cmd d[2], the body from d + 6.
  * A slot's image is what flash holds: the 16-byte header (magic, length, CRC-32, version) and the project.
- *   0x60 INFO                       -> 1, slots, the project's size (u32), a bit a used slot
+ *   0x60 INFO                       -> 1, slots, the project's size (u32), a bit a used slot, the flash chip's
+ *                                      JEDEC ID (u24; 0 in the host simulator)
  *   0x61 READ slot off(u32) n(u16)  -> status, slot, off(u32), n bytes of the slot's image (n <= 256)
  *   0x62 WRITE slot off(u32) data   -> status: data into the staging buffer at off (a write starts at 0)
  *   0x63 COMMIT slot                -> status: the buffer, if it is a whole project (magic, length, CRC), into the
@@ -1278,7 +1279,13 @@ static void app_usb_cmd(const uint8_t *d, uint32_t n)
     if (cmd == USB_INFO) {
         r[0] = 1; r[1] = N_SLOTS; wr32(r + 2, sizeof prj); r[6] = 0;
         for (i = 0; i < N_SLOTS; i++) r[6] |= (uint8_t)(slot_used(i) << i);
-        app_usb_reply(cmd, r, 7);
+#ifdef DINGHY_HOST
+        k = 0;
+#else
+        k = flash_jedec;
+#endif
+        r[7] = (uint8_t)k; r[8] = (uint8_t)(k >> 8); r[9] = (uint8_t)(k >> 16);
+        app_usb_reply(cmd, r, 10);
     } else if (cmd == USB_READ) {
         k = len >= 7u ? (uint32_t)b[5] | (uint32_t)b[6] << 8 : 0u;
         r[0] = slot >= N_SLOTS || len < 7u || k > 256u || off > SLOT_SIZE || k > SLOT_SIZE - off ? 1u
