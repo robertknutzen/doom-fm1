@@ -190,22 +190,44 @@ refuse to install, so do not put upstream OPLBOX on such a unit.
   [m-bootloader](https://github.com/jvitkauskas/m-bootloader) on the unit (probably 1.2), then updated over itself
   many times with m-bootloader in place,
 - installed over official V16 (`FM-1_016`) on the stock bootloader (M-VAVE's update had replaced m-bootloader),
-  with the projects restored from a backup afterwards.
+  with the projects restored from a backup afterwards,
+- installed over official V15 (`FM-1_015`) with `tools/fm1_install.py`, right after the unit was put back to V15
+  with its factory presets (see "Going back to M-VAVE's firmware" below). The six slots read as empty afterwards,
+  as expected.
 
-DOOMed never writes the boot area, so it keeps whichever bootloader is there. Installing straight from official V15
-has not been tested.
+DOOMed never writes the boot area, so it keeps whichever bootloader is there.
 
 DOOMed should also work on the older Puya P25Q80 (`0x856014`), the chip OPLBOX and Felucca were first written
 for. DOOMed uses their flash code unchanged, and both chips take the same commands. But it has not been tested on
 a P25Q80. To see which chip your unit has, run `tools/fm1_projects.py list` once DOOMed is installed.
 
-Going back to M-VAVE's firmware leaves its presets broken. On this unit, after it had run several custom firmwares,
-V15 and V16 both showed garbage preset names and notes that never stopped. Reset Patches and reinstalling did not
-fix it. According to m-bootloader's spec, M-VAVE's firmware keeps its data, the presets presumably included, in
-`0x93000`–`0xE9000`. DOOMed's project slots sit in that area, as other custom firmwares' data does, and official
-updates do not rewrite it. m-bootloader's README says only a full flash backup with the original area brings the
-presets back, so take one with M-Flasher (linked from [m-bootloader](https://github.com/jvitkauskas/m-bootloader))
-before you install any custom firmware.
+### Going back to M-VAVE's firmware, with the factory presets
+
+M-VAVE's usual updater (M-Updater / M-UPGRADE) installs the stock firmware but leaves its presets broken: garbage
+names and notes that never stop. Reset Patches and reinstalling do not fix that. The stock firmware keeps its
+presets in the same flash area where DOOMed, and other custom firmwares, keep their data, and that updater never
+rewrites it. M-VAVE's *other* updater does. This was done on the author's unit, from DOOMed back to V15:
+
+1. Back up your projects: `tools/fm1_projects.py backup`. They do not carry over.
+2. On Windows, download M-VAVE's alternative updater,
+   [FM1.zip](https://community.m-vave.com/bbs/api/software?file=FM1.zip), and unzip it. Don't run it from inside
+   the zip.
+3. Get the firmware you want as a `.fwsc` file from M-VAVE, e.g. V15 (`FM-1_015`) or V16, the
+   [latest](https://yms-file-store.oss-cn-hongkong.aliyuncs.com/software/firmware/FM-1.fwsc).
+4. Connect the FM-1, close other MIDI apps, and run `M-UPGRADE-FM1\M-UPGRADE-FM1.exe`. Choose the `.fwsc` in its
+   file dialog and install it. Without a file it installs its own built-in firmware, V14.
+5. When the FM-1 is back, press **Update Preset**. This erases the preset area and writes the factory bank the
+   program carries, and it takes care of what DOOMed left there.
+6. Switch off and on. Preset names should read normally (PIANO 1, GRANDPIANO, ...) and notes should stop when
+   you let go.
+
+Tested: V15 with the factory presets, on the UC25HQ80 unit above (2026-11-27). Not tested: the same route to V16.
+The preset bank comes from the V14-era program. If presets look wrong on a later firmware, install the program's
+built-in V14, press Update Preset again, then update with M-VAVE's usual updater, which keeps presets.
+
+On stock V15 some factory presets, e.g. 034 DS GUITAR, cannot be switched from mono to poly in EDIT. That is the
+stock firmware, not something DOOMed left behind. To go back to DOOMed, install it as before (see
+[docs/HARDWARE.md](docs/HARDWARE.md)) and restore your projects with `tools/fm1_projects.py restore`.
 
 ### Switching firmwares: your data
 
@@ -213,7 +235,8 @@ before you install any custom firmware.
   songs (`0x98000`–`0xE0000`). Another firmware's data there shows as empty slots in DOOMed. It is not read
   and not erased, but saving a project over a slot overwrites it.
 - **Leaving DOOMed:** back up your projects first (`tools/fm1_projects.py backup`), then install the other
-  firmware with its own updater (M-VAVE's updater for the stock firmware). DOOMed projects do not carry over.
+  firmware with its own updater. For the stock firmware, use the steps in "Going back to M-VAVE's firmware" above
+  so the presets come back too. DOOMed projects do not carry over.
 - During an install, keep the FM-1 charged and the cable steady, and close other MIDI apps. If an install is
   cut off, the USB rescue (**OCT−** at power-on) or [m-bootloader](https://github.com/jvitkauskas/m-bootloader)
   gets you back.

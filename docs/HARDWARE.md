@@ -44,8 +44,10 @@ DOOMed keeps the stock update path: install V15 or V16 with M-VAVE's own updater
 This was done on the author's unit. `tools/fm1_install.py` installs only Felucca-family packages and refuses
 M-VAVE's (`--force` overrides that, but that route has not been tried). The FM-1 Firmware Hub works too.
 
-Expect broken presets on the stock firmware afterwards (garbage names, notes that do not stop). See "Tested on" in
-the README. Reset Patches and reinstalling do not fix them. To go back to the previous custom firmware, install
+M-Updater leaves the stock presets broken (garbage names, notes that do not stop), and Reset Patches and
+reinstalling do not fix them. To get the factory presets back, use M-VAVE's alternative updater (`FM1.zip`) and
+its **Update Preset** button. The steps are under "Going back to M-VAVE's firmware, with the factory presets" in
+the README (tested to V15 on the author's unit). To go back to the previous custom firmware, install
 its `.fwsc` the same way. DOOMed's projects in slots 0x98000-0xE0000 are left in place. Felucca-family firmware
 that uses that area will overwrite them.
 
