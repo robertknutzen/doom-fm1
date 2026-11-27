@@ -54,10 +54,18 @@ The web patcher (`web/`) does the same in a browser: the firmware it makes carri
 WAD it was given, under that WAD's licence. Made from id Software's WADs, it is for your own FM-1. The page and its
 release package (Freedoom's data) can be shared; the patched firmware only when the WAD's licence allows.
 
+## The screenshots
+
+`docs/views.png` and `docs/img/start-*.png` are the host simulator's screens (`tools/manual_shots.sh`) with
+Freedoom's bank and face. The face, and the patch names from that bank, are Freedoom's: BSD-3-Clause, Copyright ©
+2001-2024 Contributors to the Freedoom project; the licence text is in `assets/freedoom/COPYING.txt` (the 0.13.0
+release's). Nothing from id Software's WADs is in them.
+
 ## Trademarks
 
 "Doom" is a trademark of id Software. "Felucca" and "Hügelton Instruments" are names of Hügelton Instruments.
 "M-VAVE" and "FM-1" belong to their owners. DOOMed is not made or endorsed by any of them. The status bar's art is
-original and drawn by `tools/gen_art.py`. No game graphics are in this tree. A build given `FACE=` takes Doom's
+original and drawn by `tools/gen_art.py`. The only game graphics in this tree are Freedoom's face in the screenshots
+(below). A build given `FACE=` takes Doom's
 status-bar face from that WAD (`tools/doomface.py`): id Software's art, so keep such a build to yourself, as with
 their GENMIDI. `--release` takes it only from Freedoom's WAD (BSD-3-Clause), whose face is its own art.
