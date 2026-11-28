@@ -4,3 +4,4 @@ __pycache__/
 .cache/
 projects/*.dmp
 web/doomed.fwsc
+wads/
