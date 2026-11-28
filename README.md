@@ -195,8 +195,17 @@ refuse to install, so do not put upstream OPLBOX on such a unit.
 - installed over official V15 (`FM-1_015`) with `tools/fm1_install.py`, right after the unit was put back to V15
   with its factory presets (see "Going back to M-VAVE's firmware" below). The six slots read as empty afterwards,
   as expected.
+- installed with [m-bootloader](https://github.com/jvitkauskas/m-bootloader) put back on the unit, then switched
+  to another firmware and back to DOOMed (2026-11-28).
 
 DOOMed never writes the boot area, so it keeps whichever bootloader is there.
+
+**Recommended: install m-bootloader first.** [m-bootloader](https://github.com/jvitkauskas/m-bootloader) replaces
+the stock boot code with a recovery menu (hold **PLAY** at power-on, or it opens by itself when the firmware is
+missing or broken) that can take a new firmware over USB whatever is installed. With it you can switch between
+DOOMed and other firmwares and still have a way back if an install goes wrong. DOOMed's own USB rescue
+(**OCT−** at power-on) only helps while DOOMed is the firmware installed. M-VAVE's updaters put the stock boot
+code back, so reinstall m-bootloader after using them.
 
 DOOMed should also work on the older Puya P25Q80 (`0x856014`), the chip OPLBOX and Felucca were first written
 for. DOOMed uses their flash code unchanged, and both chips take the same commands. But it has not been tested on
@@ -239,8 +248,8 @@ stock firmware, not something DOOMed left behind. To go back to DOOMed, install 
   firmware with its own updater. For the stock firmware, use the steps in "Going back to M-VAVE's firmware" above
   so the presets come back too. DOOMed projects do not carry over.
 - During an install, keep the FM-1 charged and the cable steady, and close other MIDI apps. If an install is
-  cut off, the USB rescue (**OCT−** at power-on) or [m-bootloader](https://github.com/jvitkauskas/m-bootloader)
-  gets you back.
+  cut off, [m-bootloader](https://github.com/jvitkauskas/m-bootloader) (recommended, see "Install" above) or
+  DOOMed's USB rescue (**OCT−** at power-on) gets you back.
 
 Flash map (1 MiB). DOOMed's firmware only erases or programs the ranges marked *written by the firmware*.
 Each slot and the settings sector has a magic word and a CRC-32, and is written header last. A slot or sector
