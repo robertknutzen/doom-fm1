@@ -8,7 +8,8 @@ FIXTURE is a slot the simulator saved (tests/script_seq.txt's slot 1); SIM_SHIPP
 PROJECT= (-DSHIPPED_PROJECTS). The tool's frames go to the app as the platform hands them over (the script's "usb" lines) and
 its replies are decoded with the tool's own parsing: INFO, a backup of slot 1 that is the fixture byte for byte, a
 restore into slot 3 that the slot file then is, a damaged project refused (slot 4 stays empty), an empty slot
-answered as one. Then the built-in project: written to an empty slot 1 and loaded; a slot 1 in use kept."""
+answered as one, CLEAR emptying slot 3 (its file gone) and refusing slot 7. CLEAR SLOT in the menu: one ENV press only
+asks, the second empties the slot. Then the built-in project: written to an empty slot 1 and loaded; a slot 1 in use kept."""
 import re
 import shutil
 import struct
@@ -106,6 +107,22 @@ def main():
     check((slots / "slot3.dmp").exists() and (slots / "slot3.dmp").read_bytes() == img, "slot 3 is not the restored file")
     check(not (slots / "slot4.dmp").exists(), "the damaged project was written")
 
+    # CLEAR over USB: slot 3 (the restored one) emptied, slot 1 kept, slot 7 refused
+    shutil.copytree(slots, out / "cl")
+    rs = replies(run(sim, out / "cl", ["100 is 3 2 0 1", usb(200, fp.CLEAR, bytes([2])), usb(300, fp.CLEAR, bytes([6])),
+                                       "400 is 3 2 0 0", "400 is 3 0 0 1", "500 end"], "clear"))
+    clears = [b for c, b in rs if c == fp.CLEAR]
+    check(clears == [b"\0", b"\1"], f"CLEAR answers {clears}, not ok then 1 (slot 7)")
+    check(not (out / "cl" / "slot3.dmp").exists() and (out / "cl" / "slot1.dmp").exists(), "CLEAR's slot files")
+
+    # CLEAR SLOT in the menu (SAVE opens it at SAVE TO SLOT; SELECT twice: CLEAR SLOT, slot 1)
+    menu = out / "menu"
+    menu.mkdir()
+    (menu / "slot1.dmp").write_bytes(fixture)
+    run(sim, menu, ["100 is 3 0 0 1", "200 btn 9", "300 enc 0 2", "400 btn 4", "500 is 3 0 0 1",
+                    "600 btn 4", "700 is 3 0 0 0", "800 end"], "menuclear")
+    check(not (menu / "slot1.dmp").exists(), "CLEAR SLOT in the menu left slot 1")
+
     # built in: an empty slot 1 gets it and it is the project; a used slot 1 is kept
     empty = out / "ship1"
     empty.mkdir()
@@ -123,7 +140,8 @@ def main():
         print("FAIL: projects:", b)
     if bad:
         sys.exit(1)
-    print(f"projects: backup of a {len(img)} B slot, restore, a damaged one refused, built in when empty, kept when not")
+    print(f"projects: backup of a {len(img)} B slot, restore, a damaged one refused, clear (USB and menu), built in when "
+          "empty, kept when not")
 
 
 if __name__ == "__main__":

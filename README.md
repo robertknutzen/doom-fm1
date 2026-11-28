@@ -108,12 +108,13 @@ The bank, the face and the sounds go into one block after the code (`tools/wadbl
 `firmware/app.ld`: from `0x02022000`, 442,588 bytes of room). The firmware reads them from there at power-on, and
 that block is what the web patcher replaces.
 
-## Projects: backup, restore, and built in (optional)
+## Projects: backup, restore, clear, and built in (optional)
 
 ```sh
 python3 tools/fm1_projects.py list                        # which of the six slots are used
 python3 tools/fm1_projects.py backup                      # every used slot -> projects/slotN.dmp
 python3 tools/fm1_projects.py restore projects/slot1.dmp 4  # a file into slot 4 (asks before replacing a used one)
+python3 tools/fm1_projects.py clear 4 5                   # empties slots 4 and 5 (asks first; --yes doesn't)
 ./build.sh GENMIDI=~/doom1.wad PROJECT=projects/mine.dmp  # built in: slot 1 gets it at power-on, if empty
 ```
 

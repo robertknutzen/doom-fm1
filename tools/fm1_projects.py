@@ -5,6 +5,7 @@
   tools/fm1_projects.py list                          the six slots: used or empty, and the flash chip
   tools/fm1_projects.py backup [SLOT ...] [-o DIR]    used slots (or these) -> DIR/slotN.dmp (DIR: projects/)
   tools/fm1_projects.py restore FILE SLOT [--yes]     FILE into slot SLOT (1-6); asks before replacing a used one
+  tools/fm1_projects.py clear SLOT ... [--yes]        empties those slots (1-6); asks first unless --yes
   tools/fm1_projects.py header FILE ... -o OUT.h      the files as a C header for the build (PROJECT=)
 
 A .dmp file is a slot exactly as the FM-1's flash holds it: a 16-byte header (magic "DMPG", the project's length,
@@ -26,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fm1_install as fi  # noqa: E402
 
-INFO, READ, WRITE, COMMIT = 0x60, 0x61, 0x62, 0x63
+INFO, READ, WRITE, COMMIT, CLEAR = 0x60, 0x61, 0x62, 0x63, 0x64
 MAGIC, HDR, CHUNK = 0x47504D44, 16, 256
 STATUS = {1: "bad request", 2: "slot empty", 3: "not a project of this firmware (wrong size or CRC)",
           4: "the flash write failed"}
@@ -204,6 +205,15 @@ class Link:
         if b[0]:
             raise ProjectError(f"slot {slot + 1}: {STATUS.get(b[0], b[0])}")
 
+    def clear_slot(self, slot):
+        try:
+            b = self.ask(CLEAR, bytes([slot]), timeout=5.0, tries=1)
+        except ProjectError:
+            raise ProjectError("no answer to CLEAR: a DOOMed older than CLEAR SLOT does not know it; install a newer "
+                               "one, or use CLEAR SLOT in its menu if it has one") from None
+        if b[0]:
+            raise ProjectError(f"slot {slot + 1}: {STATUS.get(b[0], b[0])}")
+
 
 def connect(port):
     up = fi.Updater(fi.MidoBackend(), port)
@@ -230,6 +240,9 @@ def main():
     r.add_argument("file")
     r.add_argument("slot", type=int)
     r.add_argument("--yes", action="store_true", help="replace a used slot without asking")
+    c = sub.add_parser("clear")
+    c.add_argument("slot", nargs="+", type=int)
+    c.add_argument("--yes", action="store_true", help="clear used slots without asking")
     h = sub.add_parser("header")
     h.add_argument("file", nargs="+")
     h.add_argument("-o", "--out", required=True)
@@ -244,6 +257,8 @@ def main():
             check_image(img)
             if not 1 <= a.slot <= 6:
                 raise ProjectError("SLOT is 1-6")
+        if a.what == "clear" and not all(1 <= x <= 6 for x in a.slot):
+            raise ProjectError("SLOT is 1-6")
         dev = connect(a.port)
         try:
             link = Link(dev.link)
@@ -262,6 +277,17 @@ def main():
                     f = Path(a.out) / f"slot{i + 1}.dmp"
                     f.write_bytes(link.read_slot(i, size))
                     print(f"slot {i + 1} -> {f}")
+            elif a.what == "clear":
+                for x in sorted(set(a.slot)):
+                    if not used[x - 1]:
+                        print(f"slot {x}: already empty")
+                        continue
+                    if not a.yes and input(f"slot {x} holds a project: clear it? Back it up first if you want it "
+                                           "(backup). [y/N] ").strip().lower() != "y":
+                        print(f"slot {x}: kept")
+                        continue
+                    link.clear_slot(x - 1)
+                    print(f"slot {x}: cleared")
             else:
                 check_image(img, size)
                 if used[a.slot - 1] and not a.yes:

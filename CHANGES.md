@@ -71,6 +71,9 @@ The first version, forked from OPLBOX at cd008e1.
   updater's framing (INFO, READ, WRITE, COMMIT; a restore is checked for size and CRC before it is written).
   `PROJECT=a.dmp[,b.dmp...]` in the build carries them: slot 1, 2, ... get them at power-on when empty. Tested by
   `tests/projects_test.py` against the app in the simulator.
+- Clearing a slot: CLEAR SLOT in the menu (after LOAD SLOT; K1 the slot, ENV twice), and
+  `tools/fm1_projects.py clear SLOT ... [--yes]` through a fifth command, CLEAR (0x64). The slot's sectors are
+  erased; the project playing stays, without a slot if it came from that one.
 - Package identity `FM-1_95N` (a private build, not on the hub), settings magic `DMED`, slot magic `DMPG`. OPLBOX's settings and songs
   are not read, and stay in flash until overwritten.
 

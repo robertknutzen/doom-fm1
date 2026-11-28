@@ -581,6 +581,14 @@ static int slot_program(uint32_t i, const uint8_t *src, uint32_t n)
     if (host_slot_name(name, i) && (f = fopen(name, "wb"))) { fwrite(src, 1, n, f); fclose(f); }
     return 0;
 }
+static int slot_erase(uint32_t i)
+{
+    char name[256];
+    memset(host_flash[i], 0xFF, SLOT_SIZE);
+    printf("%6u ms  slot %u cleared\n", fm1_ms, i + 1u);
+    if (host_slot_name(name, i)) remove(name);
+    return 0;
+}
 static void host_slots_read(void)
 {
     uint32_t i;
@@ -602,6 +610,16 @@ static int slot_program(uint32_t i, const uint8_t *src, uint32_t n)
     if ((rc = fl_write(off + SLOT_HDR, src + SLOT_HDR, n - SLOT_HDR)) != 0) return rc;
     if ((rc = fl_write(off, src, SLOT_HDR)) != 0) return rc;             /* the header last: a cut save stays empty */
     fl_inval(off, SLOT_SIZE);                                            /* the XIP cache: read what was written */
+    return 0;
+}
+static int slot_erase(uint32_t i)             /* the slot's twelve sectors, the header's first: empty even if cut */
+{
+    uint32_t off = SLOT_BASE + i * SLOT_SIZE, s, took;
+    int rc;
+    if (!flash_ok) return -1;
+    for (s = 0; s < SLOT_SIZE; s += 0x1000u)
+        if ((rc = fl_erase4k(off + s, &took)) != 0) return rc;
+    fl_inval(off, SLOT_SIZE);
     return 0;
 }
 #endif
@@ -661,6 +679,19 @@ static int project_save(uint32_t i)
     seq_stop(&sq);                            /* (its notes end; the chip keeps its state) */
     rc = project_write(i);
     chip_run = 1;
+    return rc;
+}
+static uint32_t slot_forgotten;               /* a slot clear over USB took the slot last saved / loaded: the main
+                                               * loop saves the settings */
+static int project_clear(uint32_t i)          /* slot i emptied; the project playing stays, but no longer has a slot */
+{
+    int rc;
+    usb_staged = 0;
+    chip_off();
+    seq_stop(&sq);
+    rc = slot_erase(i);
+    chip_run = 1;
+    if (!rc && set.slot == i + 1u) { set.slot = 0; slot_forgotten = 1; }
     return rc;
 }
 static int project_load(uint32_t i)
@@ -975,12 +1006,12 @@ static void draw_scope(void)
 }
 
 /* ---- the menu (GLO) */
-enum { M_BLOCK, M_CLOCK, M_SYNC, M_COUNT, M_SINGLE, M_VOICES, M_VEL, M_TRANS, M_BOOST, M_SAVE, M_LOAD, M_COPY, M_CLRTRK, M_CLRPAT, M_NEW, M_ITEMS };
+enum { M_BLOCK, M_CLOCK, M_SYNC, M_COUNT, M_SINGLE, M_VOICES, M_VEL, M_TRANS, M_BOOST, M_SAVE, M_LOAD, M_CLRSLOT, M_COPY, M_CLRTRK, M_CLRPAT, M_NEW, M_ITEMS };
 static const char *const M_NAME[M_ITEMS] = { "MIDI CHANNELS", "CLOCK", "PO SYNC", "COUNT IN", "2ND VOICES", "VOICES", "KEY VELOCITY", "KEY TRANSPOSE", "BOOST",
-                                             "SAVE TO SLOT", "LOAD SLOT",
+                                             "SAVE TO SLOT", "LOAD SLOT", "CLEAR SLOT",
                                              "COPY PATTERN TO", "CLEAR TRACK", "CLEAR PATTERN", "NEW PROJECT" };
 #define M_ROWS 10u                            /* the lines the view shows; the menu scrolls to keep m_sel in them */
-static uint32_t m_top, m_sel, m_slot, m_copy, m_armed, m_armed_until;   /* the line; SAVE / LOAD's slot; COPY's target; a line waiting for ENV again */
+static uint32_t m_top, m_sel, m_slot, m_copy, m_armed, m_armed_until;   /* the line; SAVE / LOAD / CLEAR's slot; COPY's target; a line waiting for ENV again */
 static void menu_value(char *s, uint32_t i)
 {
     char *p = s;
@@ -995,7 +1026,7 @@ static void menu_value(char *s, uint32_t i)
     case M_VEL: catn(s, set.key_vel, 3); break;
     case M_TRANS: if (set.key_tr) *p++ = set.key_tr > 0 ? '+' : '-'; catu(p, (uint32_t)(set.key_tr < 0 ? -set.key_tr : set.key_tr)); break;
     case M_BOOST: if (set.boost) { p = cat(s, "+"); p = catu(p, 3u * set.boost); } cat(p, set.boost ? " dB" : "0 dB"); break;
-    case M_SAVE: case M_LOAD: p = catu(s, m_slot + 1u); cat(p, slot_used(m_slot) ? " USED" : " EMPTY"); break;
+    case M_SAVE: case M_LOAD: case M_CLRSLOT: p = catu(s, m_slot + 1u); cat(p, slot_used(m_slot) ? " USED" : " EMPTY"); break;
     case M_COPY: cath(s, m_copy); break;
     case M_CLRTRK: s[0] = sel ? (char)('1' + sel) : 'D'; s[1] = 0; break;
     case M_CLRPAT: cath(s, sq.pat); break;
@@ -1265,12 +1296,15 @@ static const char *app_crash_note(uint32_t i) { (void)i; return 0; }
  *   0x62 WRITE slot off(u32) data   -> status: data into the staging buffer at off (a write starts at 0)
  *   0x63 COMMIT slot                -> status: the buffer, if it is a whole project (magic, length, CRC), into the
  *                                      slot. The sound stops for the write, as SAVE; the project playing stays
+ *   0x64 CLEAR slot                 -> status: the slot erased (empty, or another firmware's data there, alike).
+ *                                      The sound stops for the erase; the project playing stays
  * status 0 ok, 1 bad request, 2 slot empty, 3 not a project of this firmware, 4 the write failed. Integers are
  * little-endian. */
 #define USB_INFO 0x60u
 #define USB_READ 0x61u
 #define USB_WRITE 0x62u
 #define USB_COMMIT 0x63u
+#define USB_CLEAR 0x64u
 static void app_usb_cmd(const uint8_t *d, uint32_t n)
 {
     static uint8_t r[8u + 256u];
@@ -1316,6 +1350,10 @@ static void app_usb_cmd(const uint8_t *d, uint32_t n)
             if (!r[0]) { m_slot = slot; say("PROJECT RESTORED"); }
         }
         usb_staged = 0;
+        app_usb_reply(cmd, r, 1);
+    } else if (cmd == USB_CLEAR) {
+        r[0] = slot >= N_SLOTS || len != 1u ? 1u : project_clear(slot) ? 4u : 0u;
+        if (!r[0]) { m_slot = slot; say("SLOT CLEARED"); }
         app_usb_reply(cmd, r, 1);
     }
 }
@@ -1419,6 +1457,7 @@ static void app_main(void)
         }
         if (b & (1u << BTN_HOME)) { cur = 0; if (sq.playing) ev_post(EV_PLAY, 0, 0, 0); }
         if (sq.take_done) { sq.take_done = 0; rec_arm = 0; }   /* a take ended: REC off, the pattern plays on */
+        if (slot_forgotten) { slot_forgotten = 0; set_dirty = 1; t_change = fm1_ms; redraw = 1; }
 
         /* ---- the tracks */
         if (b & (1u << BTN_ARP)) prj.mute[sel] ^= 1u;
@@ -1445,7 +1484,7 @@ static void app_main(void)
                 case M_VEL: set.key_vel = (uint8_t)clampi(set.key_vel + k1, 1, 127); set_dirty = 1; break;
                 case M_TRANS: set.key_tr = (int8_t)clampi(set.key_tr + k1, -12, 12); set_dirty = 1; break;
                 case M_BOOST: set.boost = (uint8_t)clampi(set.boost + k1, 0, (int32_t)BOOST_MAX); boost_q8 = BOOST_Q8[set.boost]; set_dirty = 1; break;
-                case M_SAVE: case M_LOAD: m_slot = (uint32_t)wrap((int32_t)m_slot + k1, N_SLOTS); break;
+                case M_SAVE: case M_LOAD: case M_CLRSLOT: m_slot = (uint32_t)wrap((int32_t)m_slot + k1, N_SLOTS); break;
                 case M_COPY: m_copy = (uint32_t)wrap((int32_t)m_copy + k1, SEQ_PATTERNS); break;
                 default: break;
                 }
@@ -1453,7 +1492,7 @@ static void app_main(void)
             }
             if (m_armed && (int32_t)(m_armed_until - fm1_ms) <= 0) m_armed = 0;
             if (b & (1u << BTN_ENV)) {
-                int destroys = m_sel == M_LOAD || m_sel == M_COPY || m_sel >= M_CLRTRK || (m_sel == M_SAVE && slot_used(m_slot));
+                int destroys = m_sel == M_LOAD || (m_sel == M_CLRSLOT && slot_used(m_slot)) || m_sel == M_COPY || m_sel >= M_CLRTRK || (m_sel == M_SAVE && slot_used(m_slot));
                 if (m_sel < M_SAVE) { }
                 else if (destroys && m_armed != m_sel + 1u) { m_armed = m_sel + 1u; m_armed_until = fm1_ms + 3000u; }
                 else {
@@ -1466,6 +1505,11 @@ static void app_main(void)
                     case M_LOAD:
                         if (project_load(m_slot)) say("THAT SLOT IS EMPTY");
                         else { set.slot = (uint8_t)(m_slot + 1u); set_dirty = 1; t_change = fm1_ms; pat_want = 0; cur = 0; say("PROJECT LOADED"); }
+                        break;
+                    case M_CLRSLOT:
+                        if (!slot_used(m_slot)) say("THAT SLOT IS EMPTY");
+                        else if (project_clear(m_slot)) say("CLEAR FAILED");
+                        else say("SLOT CLEARED");
                         break;
                     case M_COPY: if (m_copy != sq.pat) { prj.pat[m_copy] = *pat_now(); say("PATTERN COPIED"); } break;
                     case M_CLRTRK: for (i = 0; i < SEQ_STEPS; i++) seq_step_clear(&pat_now()->step[sel][i]); say("TRACK CLEARED"); break;

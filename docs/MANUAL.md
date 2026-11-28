@@ -256,6 +256,7 @@ seconds.
 | BOOST | the whole mix louder: 0 dB (the default), +3, +6 or +9 dB, on the jack, the speaker and USB audio. Loud peaks are rounded off near full scale (a soft limit) rather than clipped, so at +9 a full mix gets squashed and a little crunchy. MASTER still sets the jack and speaker level after it. There is no +12: that loud, the built-in speaker could be damaged |
 | SAVE TO SLOT | K1 picks the slot (1-6). Saving stops the sequencer and is silent for about 0.6 seconds |
 | LOAD SLOT | the slot's project replaces the current one |
+| CLEAR SLOT | K1 picks the slot; ENV, then ENV again at SURE?, empties it. The project playing stays, but if it came from that slot it no longer has one: save it again to keep it. Silent for about half a second |
 | COPY PATTERN TO | the playing pattern onto another |
 | CLEAR TRACK / CLEAR PATTERN | the selected track in this pattern / every track in this pattern |
 | NEW PROJECT | an empty project, 120 BPM, the default patches: E1M1's (2 Distortion Guitar, 3 Overdriven Guitar, 4 picked Electric Bass an octave down), 5 String Ensemble |
