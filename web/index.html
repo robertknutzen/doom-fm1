@@ -80,9 +80,10 @@
   </section>
 
   <section>
-    <h2>2 · Your WAD</h2>
+    <h2>2 · Your WAD (optional)</h2>
     <label class="drop" id="drop"><input type="file" id="file" accept=".wad,.WAD">
-      <strong>Choose a WAD</strong> or drop it here<br><span class="note">doom1.wad, doom.wad, doom2.wad, freedoom2.wad, or a PWAD with sounds</span><span class="picked" id="picked" hidden></span></label>
+      <strong>Choose a WAD</strong> or drop it here<br><span class="note">doom1.wad, doom.wad, doom2.wad, freedoom2.wad, or a PWAD with sounds.
+        No WAD? Skip this: the firmware already has Freedoom's instruments, face and sounds.</span><span class="picked" id="picked" hidden></span></label>
     <div id="what" hidden style="margin-top:16px">
       <div class="grid">
         <table>
@@ -103,7 +104,7 @@
       <button class="ghost" id="download" disabled>Download .fwsc</button>
     </div>
     <div class="meter"><div id="bar"></div></div>
-    <div id="status">Connect the FM-1 over USB, then choose a WAD.</div>
+    <div id="status">Connect the FM-1 over USB.</div>
     <pre id="log"></pre>
     <p class="note" id="midi-note"></p>
     <p class="note">Installing keeps your six project slots and settings. If a WAD isn't free (anything but Freedoom),
@@ -124,7 +125,7 @@ import * as F from "./fwsc.js";
 import { Updater } from "./install.js";
 
 const $ = id => document.getElementById(id);
-let pkg = null, base = null, patched = null, wadName = "";
+let pkg = null, base = null, baseRaw = null, patched = null, wadName = "";
 const log = m => { $("log").textContent += m + "\n"; $("log").scrollTop = 1e9; };
 const status = (m, cls = "") => { $("status").textContent = m; $("status").className = cls; };
 const kb = n => (n / 1024).toFixed(0) + " KB";
@@ -133,8 +134,10 @@ async function loadBase() {
   try {
     const r = await fetch("doomed.fwsc", { cache: "no-store" });
     if (!r.ok) throw new Error(`no doomed.fwsc next to this page (${r.status}): build a release first`);
-    pkg = F.open(new Uint8Array(await r.arrayBuffer()));
+    const raw = new Uint8Array(await r.arrayBuffer());
+    pkg = F.open(raw);
     base = W.parseBlob(F.wadOf(pkg));
+    baseRaw = raw; useBuiltIn();
     $("base").innerHTML = `<strong>${pkg.product}</strong> with <strong>${base.name || "its own data"}</strong> built in · room for ${kb(pkg.cap)} of WAD data`;
   } catch (e) { $("base").innerHTML = `<span class="bad">${e.message}</span>`; }
 }
@@ -151,6 +154,13 @@ function drawFace(face) {
     }
   }
   g.putImageData(img, 0, 0);
+}
+
+// no WAD chosen: the release as it is, with its own (Freedoom's) data
+function useBuiltIn(msg = "") {
+  patched = baseRaw; wadName = base.name || "Freedoom";
+  $("install").disabled = !navigator.requestMIDIAccess; $("download").disabled = false;
+  if (!msg) status(`Ready to install ${pkg.product} with ${wadName} built in, or choose a WAD first.`);
 }
 
 async function takeWad(file) {
@@ -177,7 +187,7 @@ async function takeWad(file) {
     $("download").disabled = false;
     $("bar").style.width = "0"; $("bar").parentNode.className = "meter";
     status(`Ready to install ${pkg.product} with ${file.name}.`);
-  } catch (e) { status(e.message, "bad"); $("what").hidden = true; }
+  } catch (e) { status(`${e.message} The firmware keeps ${base.name || "Freedoom"}'s data.`, "bad"); $("what").hidden = true; $("picked").hidden = true; useBuiltIn(e.message); }
 }
 
 $("file").onchange = e => e.target.files[0] && takeWad(e.target.files[0]);
