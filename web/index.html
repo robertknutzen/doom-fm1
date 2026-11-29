@@ -56,6 +56,8 @@
   #status.bad { color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); }
   #log { font: 12px/1.5 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; margin: 8px 0 0; max-height: 180px; overflow: auto; }
   .note { font-size: 13px; color: var(--muted); }
+  footer { font-size: 12px; color: var(--muted); margin-top: 24px; }
+  footer a, .note a { color: inherit; }
   @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -64,6 +66,13 @@
   <h1>DOOMed <span>WAD Patcher</span></h1>
   <p class="sub">Put your WAD's instruments, face and sound effects into DOOMed and install it on your FM-1.
     The WAD never leaves this computer.</p>
+
+  <section>
+    <h2>First time?</h2>
+    <p class="note" style="margin:0">The FM-1 can be on the stock M-VAVE firmware or another Felucca firmware: the installer
+      handles both. Install the <a href="https://github.com/jvitkauskas/m-bootloader">m-bootloader</a> first if you
+      want to switch firmwares easily, and see the README for the way back to stock.</p>
+  </section>
 
   <section>
     <h2>1 · Firmware</h2>
@@ -100,6 +109,14 @@
     <p class="note">Installing keeps your six project slots and settings. If a WAD isn't free (anything but Freedoom),
       the firmware made from it is for your own FM-1: don't share it.</p>
   </section>
+
+  <footer>
+    <a href="https://github.com/robertknutzen/doom-fm1">Source</a> ·
+    <a href="https://github.com/robertknutzen/doom-fm1#readme">README</a> ·
+    <a href="https://github.com/robertknutzen/doom-fm1/blob/main/docs/MANUAL.md">Manual</a> ·
+    Built in: Freedoom's data (<a href="FREEDOOM-COPYING.txt">licence</a>)<br>
+    "Doom" is a trademark of id Software. "FM-1" and "M-VAVE" belong to their owners. DOOMed is not made or endorsed by any of them.
+  </footer>
 </main>
 <script type="module">
 import * as W from "./wad.js";
@@ -207,7 +224,7 @@ $("install").onclick = async () => {
 };
 
 if (!navigator.requestMIDIAccess) $("midi-note").textContent = "This browser has no WebMIDI (Safari doesn't): use Chrome, Edge or Firefox to install, or download the .fwsc and install it with tools/fm1_install.py.";
-else if (!window.isSecureContext) $("midi-note").textContent = "WebMIDI needs https or localhost: open this page through tools/serve_web.py.";
+else if (!window.isSecureContext && location.protocol !== "https:") $("midi-note").textContent = "WebMIDI needs https or localhost: open this page through tools/serve_web.py.";
 loadBase();
 </script>
 </body>

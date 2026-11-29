@@ -1,0 +1,50 @@
+# Deploys web/ (the WAD patcher) to GitHub Pages, with the release's doomed-X.Y.fwsc next to the page.
+# The firmware can't be built here (JieLi toolchain), so the package is built locally and attached to a
+# GitHub Release; publishing the Release runs this. See docs/GITHUB-PAGES.md.
+name: Pages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to deploy (empty: the latest release)"
+        required: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the release package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          mkdir -p .rel
+          gh release download $TAG --pattern 'doomed-*.fwsc' --dir .rel
+          n=$(ls .rel/*.fwsc | wc -l)
+          [ "$n" = 1 ] || { echo "expected one doomed-*.fwsc on the release, found $n"; exit 1; }
+          cp .rel/*.fwsc web/doomed.fwsc
+          ls -l web/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4
